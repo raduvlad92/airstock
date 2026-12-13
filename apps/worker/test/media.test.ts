@@ -595,7 +595,7 @@ describe('A13: another shop’s media is unreachable', () => {
 });
 
 describe('manage_media over MCP', () => {
-  it('lists, links, updates, reorders, and removes media, and cannot upload', async () => {
+  it('lists, links, updates, reorders, and removes media', async () => {
     const mcp = await mcpSession(t, shop, ['shop:read', 'catalog:read', 'catalog:write']);
     const call = (args: Record<string, unknown>) => mcp.call('manage_media', args);
     const { tools } = await mcp.client.listTools();
@@ -610,6 +610,7 @@ describe('manage_media over MCP', () => {
       'remove',
       'reorder',
       'update_link',
+      'upload',
     ]);
 
     const chair = await product('Chair', ['Oak', 'Walnut']);

@@ -94,7 +94,12 @@ export {
   sweepExportFiles,
 } from './operations/imports.ts';
 export * as ops from './operations/index.ts';
-export { integrationCallbacks, operations, operationsById } from './operations/index.ts';
+export {
+  integrationCallbacks,
+  mcpComposites,
+  operations,
+  operationsById,
+} from './operations/index.ts';
 export {
   acceptInvitation,
   type EmailSender,
@@ -143,6 +148,7 @@ export {
   type AnyOperation,
   type FileAccess,
   isMcpExposure,
+  type McpComposite,
   type Operation,
   type OperationInput,
   type OperationOutput,

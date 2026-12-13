@@ -44,7 +44,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { buildMcpTools, operations } from '@airstock/core';
+import { buildMcpTools, mcpComposites, operations } from '@airstock/core';
 import pg from 'pg';
 
 export interface AuditRow {
@@ -107,7 +107,7 @@ interface ToolAction {
 /** Audit action → MCP tool and action, from the operation registry as it is now. */
 export function toolActions(): Map<string, ToolAction> {
   const map = new Map<string, ToolAction>();
-  for (const tool of buildMcpTools(operations)) {
+  for (const tool of buildMcpTools(operations, mcpComposites)) {
     for (const { action, operation } of tool.actions) {
       map.set(operation.audit.action, { tool: tool.name, action, kind: operation.kind });
     }

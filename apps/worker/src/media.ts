@@ -1,6 +1,7 @@
 import {
   AppError,
   auditEvent,
+  type Caller,
   errors,
   failUpload,
   hmacMediaDelivery,
@@ -12,9 +13,11 @@ import {
   openUpload,
   originalTooLarge,
   recordUploadPart,
+  type UploadedPart,
   uploadRejected,
   verifyMediaLink,
 } from '@airstock/core';
+import type { Database } from '@airstock/db';
 import type { Context, Hono } from 'hono';
 import { type AppDeps, type AppEnv, problem } from './app.ts';
 
@@ -61,6 +64,49 @@ export interface MediaConfig {
   signingKey: string | null;
   /** Origin for absolute links, such as https://airstock.deletecookies.dev. */
   publicUrl: string;
+  /**
+   * Shrinks and re-encodes pictures uploaded by web address over MCP (the Images binding in the
+   * Worker). Absent, `manage_media upload` is refused; browser uploads never need it.
+   */
+  imaging?: PictureImaging;
+  /** Downloads pictures by web address; the global fetch in the Worker. */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+/** The picture encodings the server makes: derivatives (WebP) and shrunk originals (D19). */
+export type EncodedType = 'image/webp' | 'image/jpeg' | 'image/png';
+
+/** Resizing off the Worker's CPU, behind an interface so tests stand in for it. */
+export interface PictureImaging {
+  /**
+   * The picture scaled down to fit `maxSide` on its longest side (never enlarged), turned upright,
+   * as `type`. Animated pictures give their first frame.
+   */
+  resize(bytes: Uint8Array, maxSide: number, type: EncodedType): Promise<Uint8Array>;
+}
+
+/** Quality per output, matching the dashboard's (derivatives.ts). */
+const QUALITY: Record<EncodedType, number | undefined> = {
+  'image/webp': 82,
+  'image/jpeg': 90,
+  'image/png': undefined,
+};
+
+/** Cloudflare Images: transformations run beside the Worker, not on its CPU (D6). */
+export function imagesBindingImaging(images: ImagesBinding): PictureImaging {
+  return {
+    async resize(bytes, maxSide, type) {
+      const result = await images
+        .input(new Blob([bytes]).stream())
+        .transform({ width: maxSide, height: maxSide, fit: 'scale-down' })
+        .output({
+          format: type,
+          anim: false,
+          ...(QUALITY[type] ? { quality: QUALITY[type] } : {}),
+        });
+      return new Uint8Array(await result.response().arrayBuffer());
+    },
+  };
 }
 
 const deliveries = new WeakMap<MediaConfig, MediaDelivery>();
@@ -124,7 +170,10 @@ export function digestStreamHasher(): StreamHasher {
 }
 
 /** Reads a small body whose length was not sent, refusing it past `max` bytes. */
-async function readAtMost(body: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
+export async function readAtMost(
+  body: ReadableStream<Uint8Array>,
+  max: number,
+): Promise<Uint8Array> {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -354,6 +403,32 @@ async function receivePart(c: Context<AppEnv>, deps: AppDeps): Promise<Response>
     );
   }
 
+  try {
+    const meta = await acceptPart(deps, db, caller, upload, body, length, partType, requestId);
+    return c.json({ intentId: upload.intentId, part: upload.part, ...meta });
+  } catch (error) {
+    if (error instanceof AppError) return problem(error, requestId);
+    throw error;
+  }
+}
+
+/**
+ * Stores one part's bytes with every check while they stream (signature, size, checksum, pixel
+ * size) and records it on the intent. Any failure once bytes started to move fails the upload
+ * and deletes what it stored (PRD 4.5); a 409 (the intent is no longer pending) only refuses.
+ * Throws the refusal as an AppError.
+ */
+export async function acceptPart(
+  deps: Pick<AppDeps, 'media' | 'logger'>,
+  db: Database,
+  caller: Caller,
+  upload: OpenUpload,
+  body: ReadableStream<Uint8Array>,
+  length: number | null,
+  partType: MediaType,
+  requestId: string,
+): Promise<UploadedPart> {
+  const config = deps.media!;
   const key = upload.key;
   let stored = false;
   try {
@@ -453,9 +528,9 @@ async function receivePart(c: Context<AppEnv>, deps: AppDeps): Promise<Response>
       await config.store.delete([key]).catch(() => {});
       throw error;
     }
-    return c.json({ intentId: upload.intentId, part: upload.part, ...meta });
+    return meta;
   } catch (error) {
-    if (error instanceof AppError && error.status === 409) return problem(error, requestId);
+    if (error instanceof AppError && error.status === 409) throw error;
     // Any other failure once bytes started to move fails the upload, so it cannot be finalized,
     // and deletes what it stored (PRD 4.5).
     const rejection =
@@ -478,7 +553,7 @@ async function receivePart(c: Context<AppEnv>, deps: AppDeps): Promise<Response>
       // The sweep deletes them later.
       deps.logger.error('media_cleanup_deferred', { requestId, error: String(cleanupError) });
     }
-    return problem(rejection, requestId);
+    throw rejection;
   }
 }
 

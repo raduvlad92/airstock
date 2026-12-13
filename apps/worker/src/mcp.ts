@@ -1,10 +1,12 @@
 import {
+  type AnyOperation,
   AppError,
   type AuditSink,
   buildMcpTools,
   type Caller,
   errors,
   execute,
+  mcpComposites,
   mcpInstructions,
   operations,
   resolveConnectionGrant,
@@ -16,6 +18,7 @@ import type { Hono } from 'hono';
 import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from 'jose';
 import { type AppDeps, type AppEnv, fileAccess, problem } from './app.ts';
 import { mediaDelivery } from './media.ts';
+import { uploadPictures } from './media-upload.ts';
 import type { RequestLimits } from './rate-limit.ts';
 
 /**
@@ -53,7 +56,7 @@ export function mcpConfigFromEnv(env: {
   };
 }
 
-const TOOLS = buildMcpTools(operations);
+const TOOLS = buildMcpTools(operations, mcpComposites);
 const INSTRUCTIONS = mcpInstructions(TOOLS.map((t) => t.name));
 /**
  * OAuth scopes the authorization server issues. What a connection may do is not an OAuth scope:
@@ -129,26 +132,49 @@ function buildServer(
         annotations: {
           readOnlyHint: tool.readOnly,
           destructiveHint: tool.destructive,
-          openWorldHint: false,
+          // Uploading by web address downloads from other sites.
+          openWorldHint: tool.composites.length > 0,
         },
+        ...(tool.fileParams.length > 0 ? { _meta: { 'openai/fileParams': tool.fileParams } } : {}),
       },
       async (args: Record<string, unknown>) => {
         try {
           const call = resolveToolCall(tool, args);
-          const res = await execute(
-            { db, audit, logger: deps.logger, ...fileAccess(deps), media: mediaDelivery(deps) },
-            call.operation,
-            {
-              caller,
-              shopId: caller.boundShopId,
-              input: call.input,
-              idempotencyKey:
-                call.idempotencyKey ??
-                (call.operation.idempotency === 'required' ? crypto.randomUUID() : null),
-              requestId,
-            },
-          );
-          if (res.outbox > 0) onOutbox();
+          const run = async (
+            operation: AnyOperation,
+            input: Record<string, unknown>,
+            idempotencyKey: string | null,
+          ) => {
+            const res = await execute(
+              { db, audit, logger: deps.logger, ...fileAccess(deps), media: mediaDelivery(deps) },
+              operation,
+              {
+                caller,
+                shopId: caller.boundShopId,
+                input,
+                idempotencyKey:
+                  idempotencyKey ??
+                  (operation.idempotency === 'required' ? crypto.randomUUID() : null),
+                requestId,
+              },
+            );
+            if (res.outbox > 0) onOutbox();
+            return res;
+          };
+          if (call.composite) {
+            const result = await uploadPictures(
+              { deps, db, audit, caller, shopId: caller.boundShopId ?? '', requestId, run },
+              call.input,
+              call.idempotencyKey,
+            );
+            return {
+              // Nothing uploaded is an error the model should notice; the reasons are listed.
+              ...(result.uploaded.length === 0 ? { isError: true } : {}),
+              content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+              structuredContent: { ...result },
+            };
+          }
+          const res = await run(call.operation!, call.input, call.idempotencyKey);
           const structured = {
             ...(res.result as object),
             ...(res.replayed ? { replayed: true } : {}),

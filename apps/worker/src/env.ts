@@ -9,6 +9,11 @@ export interface Env {
   AUDIT_QUEUE: Queue<AuditMessage>;
   JOBS_QUEUE: Queue<OutboxMessage | JobMessage | WebhookDeliveryMessage>;
   FILES: R2Bucket;
+  /**
+   * Cloudflare Images: shrinks pictures uploaded by web address over MCP and makes their
+   * thumbnail and display image (free up to 5,000 transformations a month).
+   */
+  IMAGES?: ImagesBinding;
   /** MCP OAuth settings; /mcp answers 503 until they are set (plan M5). */
   MCP_ISSUER?: string;
   MCP_AUDIENCE?: string;

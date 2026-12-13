@@ -65,6 +65,12 @@
                   "description": "Checked against the per-product limit before uploading.",
                   "type": "string",
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "source": {
+                  "description": "Where the file came from, such as its web address. Kept in the history.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
                 }
               },
               "required": [

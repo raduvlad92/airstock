@@ -34,7 +34,7 @@ import {
   type UploadedPart,
   uploadPath,
 } from '../media/uploads.ts';
-import { defineOperation, type HandlerContext } from '../registry.ts';
+import { defineOperation, type HandlerContext, type McpComposite } from '../registry.ts';
 import { Id } from '../schemas.ts';
 
 // Pictures and attachments: upload intents and finalize, links with roles, order, primary flags
@@ -42,7 +42,7 @@ import { Id } from '../schemas.ts';
 
 const TOOL = 'manage_media';
 const UPLOAD_EXCEPTION =
-  'File upload sends binary data, which MCP tools do not carry; the dashboard and the REST API upload files.';
+  'These steps carry a file’s bytes, which MCP tools do not; over MCP, manage_media upload takes a picture’s web address (or a file attached in ChatGPT) and runs them on the server.';
 
 // Arguments shared by several manage_media actions use one schema each: the MCP schema is flat.
 const MediaIdArg = Id.describe('A media ID from list or find.');
@@ -294,6 +294,13 @@ export const createUpload = defineOperation({
       .regex(/^[0-9a-fA-F]{64}$/, 'A SHA-256 as 64 hex characters.')
       .transform((s) => s.toLowerCase()),
     productId: Id.optional().describe('Checked against the per-product limit before uploading.'),
+    source: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2048)
+      .optional()
+      .describe('Where the file came from, such as its web address. Kept in the history.'),
   }),
   output: z.object({
     intentId: Id,
@@ -389,6 +396,7 @@ export const createUpload = defineOperation({
           contentType: input.contentType,
           size: input.size,
           sha256: input.sha256,
+          ...(input.source ? { source: input.source } : {}),
         },
       },
     };
@@ -963,3 +971,67 @@ export const mediaOperations = [
   reorderMedia,
   unlinkMedia,
 ] as const;
+
+// Upload over MCP ----------------------------------------------------------------------------
+
+/** Pictures one upload call takes: each is downloaded and processed in turn, in the request. */
+export const PICTURES_PER_UPLOAD = 10;
+
+const PictureUrl = z.string().trim().min(1).max(4096);
+
+/**
+ * A file the person attached in ChatGPT: ChatGPT sends a temporary download link for each field
+ * the tool lists in `openai/fileParams` (OpenAI Apps SDK).
+ */
+const AttachedFile = z
+  .object({
+    download_url: z.string().min(1).max(8192),
+    file_id: z.string().min(1).max(512),
+    mime_type: z.string().max(200).optional(),
+    file_name: z.string().max(255).optional(),
+  })
+  .describe('A picture the person attached in the conversation.');
+
+export const UploadedPictureOut = z.object({
+  source: z.string().describe('The web address (without its query) or attached file.'),
+  media: MediaOut,
+  links: z.array(LinkOut),
+});
+
+export const FailedPictureOut = z.object({
+  source: z.string(),
+  code: z.string(),
+  message: z.string(),
+});
+
+/**
+ * Upload pictures from their web addresses (MCP clients cannot send a file's bytes). The Worker
+ * downloads each one, shrinks it to the shop's limit (D19), makes the thumbnail and display image
+ * that the dashboard makes in the browser (D6), and runs the same upload steps: start, the three
+ * parts with every check, and finalize with its links. Each picture succeeds or fails on its own.
+ */
+export const uploadPictures = {
+  id: 'catalog.media.uploads.from_url',
+  summary: 'Upload pictures from their web addresses, or a picture attached in the conversation',
+  description: `Give urls (up to ${PICTURES_PER_UPLOAD} http or https addresses of JPEG, PNG, WebP, AVIF, or GIF pictures, up to 20 MB each) or file, and usually productId. Airstock downloads each picture, shrinks it to the shop’s size limit, makes its thumbnail and display image, stores it, and links it in the order given like link does: scope, variantIds, role, and altText apply to every picture; primary to the first. The first image in a scope becomes its primary picture. Without productId the pictures go only to the shop’s media library. To fill a file field (a pictures column), pass the returned media IDs to edit_catalog. The answer lists uploaded pictures and, under failed, each address that did not work and why.`,
+  input: z.object({
+    urls: z
+      .union([z.array(PictureUrl).min(1).max(PICTURES_PER_UPLOAD), PictureUrl])
+      .optional()
+      .describe('Picture web addresses, in the order they should appear.'),
+    file: AttachedFile.optional(),
+    productId: ProductIdArg.optional(),
+    scope: ScopeArg.optional(),
+    variantIds: IdList.optional(),
+    role: RoleArg.optional(),
+    altText: AltTextArg.optional(),
+    primary: PrimaryArg.optional(),
+  }),
+  permission: 'catalog.write',
+  connectionScope: 'catalog:write',
+  mcp: { tool: TOOL, action: 'upload', readOnly: false, destructive: false },
+  fileParams: ['file'],
+} satisfies McpComposite;
+
+/** This module's composite MCP actions. */
+export const mediaComposites: readonly McpComposite[] = [uploadPictures];

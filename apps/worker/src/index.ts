@@ -62,7 +62,7 @@ import { packAuditEvents, unpackAuditMessages } from './audit-queue.ts';
 import { resendSender } from './email.ts';
 import type { Env } from './env.ts';
 import { mcpConfigFromEnv } from './mcp.ts';
-import { digestStreamHasher, r2MediaStore } from './media.ts';
+import { digestStreamHasher, imagesBindingImaging, r2MediaStore } from './media.ts';
 import { assetFontLoader, purchaseOrderPdf } from './purchasing.ts';
 import { bindingLimiter } from './rate-limit.ts';
 import { requestScopedSource } from './request-db.ts';
@@ -302,6 +302,8 @@ export default {
         hasher: digestStreamHasher,
         signingKey: env.MEDIA_SIGNING_KEY ?? null,
         publicUrl: env.PUBLIC_URL ?? '',
+        ...(env.IMAGES ? { imaging: imagesBindingImaging(env.IMAGES) } : {}),
+        fetch: (url, init) => fetch(url, init),
       },
       webhookSecrets: await webhookCipherFromEnv(env),
       logger,

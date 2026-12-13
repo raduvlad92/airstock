@@ -21,6 +21,27 @@ export interface McpException {
   exception: string;
 }
 
+/**
+ * An MCP action the server carries out by running several operations, for work that cannot sit
+ * inside one transaction, such as downloading a picture from its web address. The runtime
+ * implements it by `id`; every operation it runs is authorized and audited as usual.
+ */
+export interface McpComposite<I extends z.ZodObject = z.ZodObject> {
+  id: string;
+  summary: string;
+  description: string;
+  input: I;
+  /** Checked before any work starts, so a refused caller costs no download. */
+  permission: Permission;
+  connectionScope: RequiredScope;
+  mcp: McpExposure & { action: string };
+  /**
+   * Top-level fields that take a file the person attached in ChatGPT, which sends its temporary
+   * download link (OpenAI Apps SDK `openai/fileParams`).
+   */
+  fileParams?: string[];
+}
+
 /** File storage (R2) for operations that read or write files: imports and exports. */
 export interface FileAccess {
   get(key: string): Promise<string | null>;

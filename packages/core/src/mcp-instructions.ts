@@ -10,6 +10,7 @@
 /** Opening routes: [task, tools in order of preference]. Only registered tools are named. */
 const ROUTES: Array<[string, string[]]> = [
   ['catalog (products, variants, prices, barcodes)', ['search_catalog', 'edit_catalog']],
+  ['pictures', ['manage_media']],
   ['one item’s stock, lots, serials', ['get_stock']],
   [
     'changing stock',
@@ -36,6 +37,10 @@ const DETAILS: Array<[string, string]> = [
   [
     'edit_catalog',
     'Changes to many records go through edit_catalog bulk_preview, shown to the user, then bulk_commit.',
+  ],
+  [
+    'manage_media',
+    'Pictures are uploaded with manage_media upload: give their web addresses, or the picture the person attached, and the product. A file field (a pictures column) then takes the returned media IDs through edit_catalog.',
   ],
   [
     'receive_stock',

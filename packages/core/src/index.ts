@@ -107,6 +107,7 @@ export { REPORT_EXPORT_TOPIC, runReportExportJob } from './operations/reports.ts
 export { shopifyNumericId } from './operations/shopify.ts';
 export { ONBOARDING_RUN_TOPIC } from './operations/shopify-onboarding.ts';
 export {
+  CONNECTION_SCOPE_LABELS,
   CONNECTION_SCOPES,
   type ConnectionScope,
   effectivePermissions,

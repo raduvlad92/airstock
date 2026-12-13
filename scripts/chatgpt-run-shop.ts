@@ -75,6 +75,14 @@ function client(target: SeedTarget) {
 type Client = ReturnType<typeof client>;
 
 /** An EAN-13 in the restricted-circulation range (prefix 20), so it is no real product's code. */
+/**
+ * A date this many days from the seed day (UTC). Lot dates move with the seed day, so the food
+ * lots still expire inside the 30 days that prompt 5 asks about, whenever the shop is seeded.
+ */
+function daysFromToday(days: number): string {
+  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+}
+
 function ean13(n: number): string {
   const body = `20${String(n).padStart(10, '0')}`;
   const sum = [...body].reduce((s, d, i) => s + Number(d) * (i % 2 ? 3 : 1), 0);
@@ -688,8 +696,8 @@ async function opening({ post }: Client, ids: Ids) {
     quantity: '12',
     unitCost: '1.85',
     lotCode: 'L-2311',
-    expiresOn: '2026-12-10',
-    producedOn: '2026-06-10',
+    expiresOn: daysFromToday(20),
+    producedOn: daysFromToday(-163),
     supplierId: food,
     reference: 'FF-DN-55102',
   });
@@ -699,7 +707,7 @@ async function opening({ post }: Client, ids: Ids) {
     packId: ids.packs.bar!.Box,
     unitCost: '0.95',
     lotCode: 'L-2315',
-    expiresOn: '2027-01-20',
+    expiresOn: daysFromToday(61),
     supplierId: food,
     reference: 'FF-DN-55102',
   });
@@ -708,7 +716,7 @@ async function opening({ post }: Client, ids: Ids) {
     quantity: '6',
     unitCost: '2.40',
     lotCode: 'L-2309',
-    expiresOn: '2026-12-02',
+    expiresOn: daysFromToday(12),
     supplierId: food,
     reference: 'FF-DN-55102',
   });
@@ -759,8 +767,8 @@ async function later({ post }: Client, ids: Ids) {
       unitCost: '23.40',
       costPer: 'pack',
       lotCode: 'L-2402',
-      expiresOn: '2027-02-26',
-      producedOn: '2026-08-26',
+      expiresOn: daysFromToday(98),
+      producedOn: daysFromToday(-86),
       supplierId: food,
       reference: 'FF-DN-55488',
     },
@@ -774,7 +782,7 @@ async function later({ post }: Client, ids: Ids) {
       quantity: '10',
       unitCost: '2.55',
       lotCode: 'L-2401',
-      expiresOn: '2027-04-30',
+      expiresOn: daysFromToday(161),
       supplierId: food,
       reference: 'FF-DN-55488',
     },

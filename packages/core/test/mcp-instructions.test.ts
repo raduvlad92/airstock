@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mcpInstructions } from '../src/mcp-instructions.ts';
+import { scopeRefusal } from '../src/permissions.ts';
 
 // The 22 tools planned for Phase 2 (plan Section 5.16). OpenAI asks for the server instructions'
 // first 512 characters to stand alone, so the routing paragraph must fit with all of them.
@@ -48,5 +49,22 @@ describe('MCP server instructions', () => {
     expect(text).not.toContain('shopify_sync');
     expect(text).not.toContain('adjust_stock');
     expect(text).toContain('get_stock');
+  });
+});
+
+describe('scope refusals', () => {
+  it('tell a connected assistant how the person adds the missing access', () => {
+    const text = scopeRefusal('connection', 'catalog:write');
+    expect(text).toContain('catalog:write');
+    expect(text).toContain('"Create and change items"');
+    expect(text).toContain('connect it again');
+  });
+
+  it('send an API credential to the credentials page instead', () => {
+    expect(scopeRefusal('api_credential', 'inventory:write')).toContain('API credentials');
+  });
+
+  it('keep the two lists apart in the server instructions', () => {
+    expect(mcpInstructions(['get_shop_context'])).toContain('never mix the two lists');
   });
 });

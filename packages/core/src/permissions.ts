@@ -1,3 +1,5 @@
+import type { CallerKind } from './caller.ts';
+
 /**
  * Granular permissions. Checks always name a permission, never a role, so roles can change
  * without touching the UI, API, or MCP (PRD 2.3). The starter roles are a proposal.
@@ -112,6 +114,35 @@ export const CONNECTION_SCOPES = [
   'webhooks:manage',
 ] as const;
 export type ConnectionScope = (typeof CONNECTION_SCOPES)[number];
+
+/** What each scope allows, as the consent page and the dashboard name it. */
+export const CONNECTION_SCOPE_LABELS: Record<ConnectionScope, string> = {
+  'shop:read': 'See the shop and your role',
+  'catalog:read': 'Read items and variants',
+  'catalog:write': 'Create and change items',
+  'storage:read': 'Read warehouses and locations',
+  'storage:write': 'Create and change warehouses and locations',
+  'inventory:read': 'Read stock and availability',
+  'inventory:write': 'Receive and reserve stock',
+  'activity:read': 'Read the activity history',
+  'webhooks:manage': 'Manage webhooks and see their deliveries',
+};
+
+/**
+ * Why a credential without the scope was refused, and how the person adds it. An assistant
+ * passes this on, so it names the fix: access is chosen at consent and cannot be raised from
+ * the connection itself.
+ */
+export function scopeRefusal(kind: CallerKind, scope: ConnectionScope): string {
+  const label = CONNECTION_SCOPE_LABELS[scope];
+  if (kind === 'connection') {
+    return `This connection was not granted the ${scope} scope (${label}). Only the person can add it: in their AI assistant, disconnect Airstock, connect it again, and tick "${label}" on the Airstock consent page. The new connection replaces this one.`;
+  }
+  if (kind === 'api_credential') {
+    return `This API credential was not granted the ${scope} scope (${label}). Create a credential with that access under Integrations, API credentials.`;
+  }
+  return `This connection was not granted the ${scope} scope.`;
+}
 
 /**
  * Scopes an MCP connection can be granted. Webhook subscriptions are managed in the dashboard

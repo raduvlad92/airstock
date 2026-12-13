@@ -88,7 +88,7 @@ export const getShopContext = defineOperation({
   id: 'shops.context.get',
   summary: 'Get the current shop and your access',
   description:
-    'Returns the shop, your role and permissions, any location limits, and the scopes this connection was granted.',
+    'Returns the shop, your role and permissions, any location limits, and the scopes this connection was granted. A call needs both a permission and a scope; a connection gets more scopes only by connecting again.',
   kind: 'read',
   scope: 'shop',
   input: z.object({}),

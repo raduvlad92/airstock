@@ -1,5 +1,5 @@
 import type { ops } from '@airstock/core';
-import { CONNECTION_SCOPES } from '@airstock/core/permissions';
+import { CONNECTION_SCOPE_LABELS, CONNECTION_SCOPES } from '@airstock/core/permissions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useSearch } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
@@ -22,18 +22,6 @@ import { ShopifyCard } from './shopify.tsx';
 type Connections = Out<typeof ops.listConnections>;
 type Credentials = Out<typeof ops.listApiCredentials>;
 type ShopifyConnections = Out<typeof ops.listShopifyConnections>;
-
-export const SCOPE_LABELS: Record<(typeof CONNECTION_SCOPES)[number], string> = {
-  'shop:read': 'See the shop and your role',
-  'catalog:read': 'Read items and variants',
-  'catalog:write': 'Create and change items',
-  'storage:read': 'Read warehouses and locations',
-  'storage:write': 'Change warehouses and locations',
-  'inventory:read': 'Read stock and availability',
-  'inventory:write': 'Receive and reserve stock',
-  'activity:read': 'Read the activity history',
-  'webhooks:manage': 'Manage webhooks and see their deliveries',
-};
 
 export function IntegrationsLayout() {
   const { shopId } = useParams({ from: '/shops/$shopId' });
@@ -91,7 +79,11 @@ export function AiConnectionsPage() {
       <p>
         To use Airstock from ChatGPT or another MCP client, add a custom connector with the URL{' '}
         <code className="copyable">{mcpUrl}</code>. You choose the shop and the access when you
-        connect, and you can revoke it here at any time.
+        connect, and you can revoke it here at any time. To change a connection's access, connect
+        again from the assistant and tick the access you want: the new connection replaces the old
+        one. Read access is ticked by default; an assistant that should add products or receive
+        stock needs <strong>Create and change items</strong> and{' '}
+        <strong>Receive and reserve stock</strong>.
       </p>
       {!allowed ? (
         <Notice>You need the connections.manage permission to see connections.</Notice>
@@ -278,7 +270,7 @@ export function ApiCredentialsPage() {
                     )
                   }
                 />
-                {SCOPE_LABELS[scope]} <code>{scope}</code>
+                {CONNECTION_SCOPE_LABELS[scope]} <code>{scope}</code>
               </label>
             ))}
           </fieldset>

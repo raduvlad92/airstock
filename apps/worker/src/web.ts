@@ -2,6 +2,7 @@ import {
   AppError,
   acceptInvitation,
   auditEvent,
+  CONNECTION_SCOPE_LABELS,
   ensureUser,
   errors,
   execute,
@@ -57,17 +58,6 @@ export interface WebConfig {
 const PROVIDERS: Record<string, OAuthProvider> = {
   google: 'GoogleOAuth',
   microsoft: 'MicrosoftOAuth',
-};
-
-const SCOPE_LABELS: Record<McpConnectionScope, string> = {
-  'shop:read': 'See the shop and your role',
-  'catalog:read': 'Read items and variants',
-  'catalog:write': 'Create and change items',
-  'storage:read': 'Read warehouses and locations',
-  'storage:write': 'Create warehouses and locations',
-  'inventory:read': 'Read stock and availability',
-  'inventory:write': 'Receive and reserve stock',
-  'activity:read': 'Read the activity history',
 };
 
 const EXTERNAL_AUTH_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -463,7 +453,7 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
     const { shops } = listed.result as { shops: Array<{ id: string; name: string; role: string }> };
     const scopes: ScopeChoice[] = MCP_CONNECTION_SCOPES.map((scope) => ({
       scope,
-      label: SCOPE_LABELS[scope],
+      label: CONNECTION_SCOPE_LABELS[scope],
       checked: scope.endsWith(':read'),
     }));
     return connectPage({

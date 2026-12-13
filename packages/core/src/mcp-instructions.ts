@@ -27,7 +27,7 @@ const ROUTES: Array<[string, string[]]> = [
 const DETAILS: Array<[string, string]> = [
   [
     'get_shop_context',
-    'Call get_shop_context first in a conversation: it names the shop this connection is bound to, its currency, units, and what the connection may do.',
+    'Call get_shop_context first in a conversation: it names the shop this connection is bound to, its currency, units, and what the connection may do. A call needs both the person’s permission (permissions, dotted names) and this connection’s scope (connectionScopes, colon names); never mix the two lists. Only the person can add a scope: they reconnect Airstock in their assistant and tick it on the Airstock consent page.',
   ],
   [
     'search_catalog',

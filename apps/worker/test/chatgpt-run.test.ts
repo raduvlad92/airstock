@@ -115,7 +115,9 @@ describe('ChatGPT run 2', () => {
       earlier: { value: '7415.2' },
     });
     expect(answer(12).item.productName).toBe('Umbreon VMAX 215/203 Evolving Skies PSA 10');
-    expect(answer(15).detail).toBe('This connection was not granted the inventory:write scope.');
+    expect(answer(15).detail).toMatch(
+      /^This connection was not granted the inventory:write scope \(Receive and reserve stock\)\. Only the person can add it/,
+    );
 
     // The harness through the activity API, with the shop's API credential.
     const run = await loadRunFromApi(target, { from, to: null, connection: null });

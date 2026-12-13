@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AuditEvent } from '../audit.ts';
 import { NonNegativeDecimal } from '../decimal.ts';
 import { errors } from '../errors.ts';
-import { effectivePermissions } from '../permissions.ts';
+import { effectivePermissions, scopeRefusal } from '../permissions.ts';
 import { defineOperation, type HandlerContext, type HandlerResult } from '../registry.ts';
 import { Id } from '../schemas.ts';
 import { createItem } from './catalog-items.ts';
@@ -86,7 +86,7 @@ export const quickAdd = defineOperation({
       throw errors.forbidden('Requires the inventory.receive permission.');
     }
     if (ctx.caller.scopes !== 'all' && !ctx.caller.scopes.has('inventory:write')) {
-      throw errors.forbidden('This connection was not granted the inventory:write scope.');
+      throw errors.forbidden(scopeRefusal(ctx.caller.kind, 'inventory:write'));
     }
     const events: AuditEvent[] = [];
     let productId: string;

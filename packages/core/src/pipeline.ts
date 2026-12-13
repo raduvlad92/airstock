@@ -6,7 +6,7 @@ import { AppError, errors } from './errors.ts';
 import { canonicalJson, sha256Hex } from './hash.ts';
 import { UUID_PATTERN, uuidv7 } from './ids.ts';
 import type { MediaDelivery } from './media/signing.ts';
-import { effectivePermissions, isRole } from './permissions.ts';
+import { effectivePermissions, isRole, scopeRefusal } from './permissions.ts';
 import type { AnyOperation, FileAccess, HandlerContext, HandlerResult } from './registry.ts';
 import { catalogChangeEmit, INSERT_WEBHOOK_OUTBOX_SQL } from './webhooks/events.ts';
 import type { WebhookSecretCipher } from './webhooks/signing.ts';
@@ -315,7 +315,7 @@ function authorize(
     if (caller.scopes !== 'all')
       return errors.forbidden('Only an interactive session can do this.');
   } else if (caller.scopes !== 'all' && !caller.scopes.has(op.connectionScope)) {
-    return errors.forbidden(`This connection was not granted the ${op.connectionScope} scope.`);
+    return errors.forbidden(scopeRefusal(caller.kind, op.connectionScope));
   }
   return null;
 }

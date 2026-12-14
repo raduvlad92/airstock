@@ -37,6 +37,14 @@ export {
 export type { Caller, CallerKind, Membership, Source } from './caller.ts';
 export { IMPORT_LIMITS } from './catalog/imports.ts';
 export {
+  ECB_90_DAYS_URL,
+  ECB_DAILY_URL,
+  type ExchangeRate,
+  expectedRateDate,
+  parseEcbRates,
+  refreshExchangeRates,
+} from './channels/exchange-rates.ts';
+export {
   AMAZON_ENDPOINTS,
   AMAZON_MARKETPLACES,
   type AmazonMarketplace,
@@ -44,25 +52,39 @@ export {
   amazonMarketplace,
 } from './channels/marketplaces.ts';
 export {
+  DEFAULT_VAT_RATES,
+  type ProfitNumbers,
+  profitNumbers,
+} from './channels/profit.ts';
+export {
   AMAZON_ORDER_DAYS,
   CHANNEL_REFRESH_ON_VIEW_MS,
   CHANNEL_REFRESH_TOPIC,
   CHANNELS,
   type Channel,
+  type ChannelFinanceLine,
   type ChannelListing,
   type ChannelSale,
   claimRefresh,
   dropListingsNotSeenSince,
+  type FeeEstimate,
   failRefresh,
   finishRefresh,
+  type ListingDetails,
   queueDueRefreshes,
   queueRefresh,
   type RefreshState,
+  replaceOrderFinanceLines,
+  replaceRecordFinanceLines,
   replaceSalesSince,
   SHOPIFY_ORDER_DAYS,
+  saveFeeEstimates,
+  saveFinanceLines,
   saveListings,
   saveRefreshStep,
   saveSales,
+  saveShippingTemplates,
+  setRefreshWarning,
 } from './channels/store.ts';
 export {
   authenticateApiToken,
@@ -110,6 +132,7 @@ export {
 } from './media/uploads.ts';
 export { formatApiToken, parseApiToken } from './operations/access.ts';
 export { CLIENT_EVENT_TYPES } from './operations/activity.ts';
+export { AMAZON_LISTING_TOPIC } from './operations/amazon-listings.ts';
 export {
   exportFileKey,
   importFileKey,

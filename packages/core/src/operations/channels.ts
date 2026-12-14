@@ -21,6 +21,10 @@ const Refresh = z.object({
   requestedAt: z.string(),
   finishedAt: z.string().nullable().describe('When the numbers were last read from the channel.'),
   lastError: z.string().nullable(),
+  warning: z
+    .string()
+    .nullable()
+    .describe('Parts the last read skipped, such as fees when the app lacks the finance role.'),
 });
 
 const Storefront = z.object({
@@ -40,7 +44,9 @@ const Storefront = z.object({
       .int()
       .describe('Listings whose SKU (or Shopify variant map) matches no Airstock variant.'),
     units: z.number().int().describe('Units sold in the period (all listings, matched or not).'),
-    sales: z.array(Money).describe('What buyers paid in the period, after discounts, before tax.'),
+    sales: z
+      .array(Money)
+      .describe('What buyers paid in the period, after discounts, with shipping left out.'),
   }),
 });
 
@@ -175,6 +181,7 @@ export const getChannelsOverview = defineOperation({
       requested_at: Date | null;
       finished_at: Date | null;
       last_error: string | null;
+      warning: string | null;
       listings: number;
       active_listings: number;
       unmatched: number;
@@ -218,7 +225,7 @@ export const getChannelsOverview = defineOperation({
        su as (
          select connection_id, marketplace_id, sum(quantity)::int as units from sm group by 1, 2)
        select k.channel, k.connection_id, k.marketplace_id, k.name,
-         r.status as refresh_status, r.requested_at, r.finished_at, r.last_error,
+         r.status as refresh_status, r.requested_at, r.finished_at, r.last_error, r.warning,
          coalesce(lt.listings, 0) as listings, coalesce(lt.active_listings, 0) as active_listings,
          coalesce(lt.unmatched, 0) as unmatched,
          coalesce(lt.products_listed, 0) as products_listed,
@@ -401,6 +408,7 @@ export const getChannelsOverview = defineOperation({
                 requestedAt: iso(f.requested_at) as string,
                 finishedAt: iso(f.finished_at),
                 lastError: f.last_error,
+                warning: f.warning,
               }
             : null,
           totals: {
@@ -737,6 +745,16 @@ export const disconnectAmazonAccount = defineOperation({
       `delete from channel_sales_lines where channel = 'amazon' and connection_id = $1`,
       [input.connectionId],
     );
+    await ctx.tx.query(
+      `delete from channel_finance_lines where channel = 'amazon' and connection_id = $1`,
+      [input.connectionId],
+    );
+    await ctx.tx.query('delete from amazon_shipping_templates where connection_id = $1', [
+      input.connectionId,
+    ]);
+    await ctx.tx.query('delete from amazon_listing_changes where connection_id = $1', [
+      input.connectionId,
+    ]);
     return {
       result: { connection: amazonOut(row) },
       audit: { targetType: 'amazon_connection', targetId: row.id },

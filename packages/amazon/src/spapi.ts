@@ -93,6 +93,77 @@ export interface ListingItem {
   price: string | null;
   currency: string | null;
   createdDate: string | null;
+  productType?: string | null;
+  condition?: string | null;
+  /** DEFAULT: the seller ships it; AMAZON_EU, AMAZON_NA, ...: Amazon ships it (FBA). */
+  fulfillmentChannels?: string[];
+  /** Units the seller offers (DEFAULT channel). */
+  quantity?: number | null;
+  shippingTemplateId?: string | null;
+  issues?: Array<{ severity: string; message: string }>;
+  image?: string | null;
+}
+
+/** One JSON Patch of a listing (Listings Items API). */
+export interface ListingPatch {
+  op: 'add' | 'replace' | 'merge' | 'delete';
+  path: string;
+  value?: unknown;
+}
+
+export interface ListingSubmission {
+  /** ACCEPTED: Amazon took it; INVALID: refused (see issues). */
+  status: string;
+  submissionId: string | null;
+  issues: Array<{ code: string; severity: string; message: string }>;
+}
+
+/** One finance transaction (Finances API 2024-06-19). */
+export interface FinanceTransaction {
+  transactionId: string;
+  transactionType: string;
+  transactionStatus: string | null;
+  description: string | null;
+  postedDate: string;
+  marketplaceId: string | null;
+  relatedIdentifiers: Array<{ name: string; value: string }>;
+  totalAmount: Money | null;
+  items: Array<{
+    description: string | null;
+    sku: string | null;
+    quantity: number | null;
+    totalAmount: Money | null;
+    breakdowns: Breakdown[];
+  }>;
+  breakdowns: Breakdown[];
+}
+
+export interface Money {
+  currency: string;
+  amount: string;
+}
+
+export interface Breakdown {
+  type: string;
+  amount: Money | null;
+  breakdowns: Breakdown[];
+}
+
+export interface FeeEstimateRequest {
+  marketplaceId: string;
+  sku: string;
+  price: string;
+  currency: string;
+  amazonFulfilled: boolean;
+}
+
+export interface FeeEstimateResult {
+  marketplaceId: string;
+  sku: string;
+  ok: boolean;
+  total: Money | null;
+  fees: Array<{ type: string; amount: Money }>;
+  error: string | null;
 }
 
 export interface ListingsPage {
@@ -121,6 +192,33 @@ export interface AmazonApi {
   getReport(reportId: string): Promise<{ status: ReportStatus; documentId: string | null }>;
   /** Downloads a report document as text (unzipped). */
   getReportDocument(documentId: string): Promise<string>;
+  /** Changes a listing in one marketplace (JSON Patch). */
+  patchListing(
+    sellerId: string,
+    sku: string,
+    marketplaceId: string,
+    body: { productType: string; patches: ListingPatch[] },
+  ): Promise<ListingSubmission>;
+  /** Creates or replaces a listing in one marketplace (an offer on an existing ASIN here). */
+  putListing(
+    sellerId: string,
+    sku: string,
+    marketplaceId: string,
+    body: { productType: string; requirements: 'LISTING_OFFER_ONLY'; attributes: unknown },
+  ): Promise<ListingSubmission>;
+  /** The seller's shipping templates in one marketplace, from the listing schema. */
+  shippingTemplates(
+    sellerId: string,
+    marketplaceId: string,
+  ): Promise<Array<{ id: string; name: string }>>;
+  /** Amazon's fees for one unit at a price, at most 20 listings per call. */
+  feeEstimates(requests: FeeEstimateRequest[]): Promise<FeeEstimateResult[]>;
+  /** A page of finance transactions posted in a time range (at most 500). */
+  listTransactions(input: {
+    postedAfter: string;
+    postedBefore: string;
+    nextToken?: string | null;
+  }): Promise<{ transactions: FinanceTransaction[]; nextToken: string | null }>;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -130,6 +228,73 @@ const amzDate = (d: Date) =>
     .toISOString()
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}/, '');
+
+/** An attribute's value for one marketplace, as listings carry them: [{value, marketplace_id}]. */
+export function attributeValue(
+  attributes: Record<string, unknown> | undefined,
+  name: string,
+  marketplaceId: string,
+): string | null {
+  const entries = attributes?.[name];
+  if (!Array.isArray(entries)) return null;
+  const typed = entries as Array<{ value?: unknown; marketplace_id?: string }>;
+  const entry =
+    typed.find((e) => e.marketplace_id === marketplaceId) ?? typed.find((e) => !e.marketplace_id);
+  return typeof entry?.value === 'string' && entry.value ? entry.value : null;
+}
+
+/**
+ * The shipping templates in a listing schema (Product Type Definitions): the IDs and names of
+ * merchant_shipping_group, which Amazon fills with the seller's own templates. Other schemas put
+ * enums inside anyOf, so those are read too.
+ */
+export function shippingTemplatesOfSchema(schema: unknown): Array<{ id: string; name: string }> {
+  const property = (schema as { properties?: Record<string, unknown> })?.properties
+    ?.merchant_shipping_group as { items?: { properties?: { value?: unknown } } } | undefined;
+  const value = property?.items?.properties?.value as
+    | {
+        enum?: unknown[];
+        enumNames?: unknown[];
+        anyOf?: Array<{ enum?: unknown[]; enumNames?: unknown[] }>;
+      }
+    | undefined;
+  const out = new Map<string, string>();
+  for (const source of [value, ...(value?.anyOf ?? [])]) {
+    const ids = source?.enum ?? [];
+    ids.forEach((id, i) => {
+      if (typeof id !== 'string' || !id) return;
+      const name = source?.enumNames?.[i];
+      out.set(id, typeof name === 'string' && name ? name : id);
+    });
+  }
+  return [...out].map(([id, name]) => ({ id, name }));
+}
+
+function money(
+  value: { currencyCode?: string; currencyAmount?: number | string } | undefined,
+): Money | null {
+  if (!value?.currencyCode || value.currencyAmount === undefined || value.currencyAmount === null) {
+    return null;
+  }
+  const n = Number(value.currencyAmount);
+  return Number.isFinite(n)
+    ? { currency: value.currencyCode, amount: String(value.currencyAmount) }
+    : null;
+}
+
+interface RawBreakdown {
+  breakdownType?: string;
+  breakdownAmount?: { currencyCode?: string; currencyAmount?: number | string };
+  breakdowns?: RawBreakdown[];
+}
+
+function breakdownsOf(raw: RawBreakdown[] | undefined): Breakdown[] {
+  return (raw ?? []).map((b) => ({
+    type: b.breakdownType ?? 'Unknown',
+    amount: money(b.breakdownAmount),
+    breakdowns: breakdownsOf(b.breakdowns),
+  }));
+}
 
 export function httpAmazonApi(input: {
   region: AmazonRegion;
@@ -148,7 +313,11 @@ export function httpAmazonApi(input: {
     return token.value;
   }
 
-  async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  async function call<T>(
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
     // Throttled calls wait (Retry-After, else a growing pause) up to five times, then fail as
     // retryable so the job tries later.
     for (let attempt = 0; ; attempt++) {
@@ -220,7 +389,7 @@ export function httpAmazonApi(input: {
     async searchListings(sellerId, marketplaceId, opts) {
       const params = new URLSearchParams({
         marketplaceIds: marketplaceId,
-        includedData: 'summaries,offers',
+        includedData: 'summaries,attributes,offers,fulfillmentAvailability,issues',
         pageSize: '20',
         sortBy: 'createdDate',
         sortOrder: 'ASC',
@@ -235,15 +404,21 @@ export function httpAmazonApi(input: {
           summaries?: Array<{
             marketplaceId: string;
             asin?: string;
+            productType?: string;
+            conditionType?: string;
             itemName?: string;
             status?: string[];
             createdDate?: string;
+            mainImage?: { link?: string };
           }>;
+          attributes?: Record<string, unknown>;
           offers?: Array<{
             marketplaceId: string;
             offerType?: string;
             price?: { currencyCode?: string; amount?: string | number };
           }>;
+          fulfillmentAvailability?: Array<{ fulfillmentChannelCode?: string; quantity?: number }>;
+          issues?: Array<{ severity?: string; message?: string; marketplaceIds?: string[] }>;
         }>;
       }>('GET', `/listings/2021-08-01/items/${encodeURIComponent(sellerId)}?${params}`);
       return {
@@ -256,6 +431,12 @@ export function httpAmazonApi(input: {
             item.offers?.find((o) => o.marketplaceId === marketplaceId && o.offerType !== 'B2B') ??
             item.offers?.find((o) => o.marketplaceId === marketplaceId);
           const amount = offer?.price?.amount;
+          const channels = (item.fulfillmentAvailability ?? [])
+            .map((f) => f.fulfillmentChannelCode)
+            .filter((c): c is string => Boolean(c));
+          const merchant = item.fulfillmentAvailability?.find(
+            (f) => f.fulfillmentChannelCode === 'DEFAULT',
+          );
           return {
             sku: item.sku,
             asin: summary?.asin ?? null,
@@ -264,6 +445,23 @@ export function httpAmazonApi(input: {
             price: amount === undefined || amount === null ? null : String(amount),
             currency: offer?.price?.currencyCode ?? null,
             createdDate: summary?.createdDate ?? null,
+            productType: summary?.productType ?? null,
+            condition: summary?.conditionType ?? null,
+            fulfillmentChannels: channels,
+            quantity: typeof merchant?.quantity === 'number' ? merchant.quantity : null,
+            shippingTemplateId: attributeValue(
+              item.attributes,
+              'merchant_shipping_group',
+              marketplaceId,
+            ),
+            issues: (item.issues ?? [])
+              .filter(
+                (i) =>
+                  i.message &&
+                  (!i.marketplaceIds?.length || i.marketplaceIds.includes(marketplaceId)),
+              )
+              .map((i) => ({ severity: i.severity ?? 'INFO', message: i.message! })),
+            image: summary?.mainImage?.link ?? null,
           };
         }),
       };
@@ -303,5 +501,189 @@ export function httpAmazonApi(input: {
         return new TextDecoder('utf-8').decode(bytes);
       }
     },
+
+    async patchListing(sellerId, sku, marketplaceId, body) {
+      const params = new URLSearchParams({ marketplaceIds: marketplaceId, includedData: 'issues' });
+      return submission(
+        await call<RawSubmission>(
+          'PATCH',
+          `/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(sku)}?${params}`,
+          body,
+        ),
+      );
+    },
+
+    async putListing(sellerId, sku, marketplaceId, body) {
+      const params = new URLSearchParams({ marketplaceIds: marketplaceId, includedData: 'issues' });
+      return submission(
+        await call<RawSubmission>(
+          'PUT',
+          `/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(sku)}?${params}`,
+          body,
+        ),
+      );
+    },
+
+    async shippingTemplates(sellerId, marketplaceId) {
+      // The offer-only schema is the smallest that carries merchant_shipping_group; the full
+      // listing schema is the fallback.
+      for (const requirements of ['LISTING_OFFER_ONLY', 'LISTING']) {
+        const params = new URLSearchParams({
+          marketplaceIds: marketplaceId,
+          sellerId,
+          requirements,
+          productTypeVersion: 'LATEST',
+        });
+        const definition = await call<{ schema?: { link?: { resource?: string } } }>(
+          'GET',
+          `/definitions/2020-09-01/productTypes/PRODUCT?${params}`,
+        );
+        const link = definition.schema?.link?.resource;
+        if (!link) continue;
+        // A pre-signed link: no Selling Partner API headers.
+        const res = await doFetch(link);
+        if (!res.ok) {
+          throw new AmazonApiError(
+            `The listing schema download returned ${res.status}.`,
+            res.status,
+            true,
+          );
+        }
+        const templates = shippingTemplatesOfSchema(await res.json());
+        if (templates.length > 0) return templates;
+      }
+      return [];
+    },
+
+    async feeEstimates(requests) {
+      if (requests.length === 0) return [];
+      const data = await call<
+        Array<{
+          Status?: string;
+          FeesEstimateIdentifier?: { MarketplaceId?: string; IdValue?: string };
+          FeesEstimate?: {
+            TotalFeesEstimate?: { CurrencyCode?: string; Amount?: number | string };
+            FeeDetailList?: Array<{
+              FeeType?: string;
+              FeeAmount?: { CurrencyCode?: string; Amount?: number | string };
+              FinalFee?: { CurrencyCode?: string; Amount?: number | string };
+            }>;
+          };
+          Error?: { Code?: string; Message?: string };
+        }>
+      >(
+        'POST',
+        '/products/fees/v0/feesEstimate',
+        requests.slice(0, 20).map((r, i) => ({
+          IdType: 'SellerSKU',
+          IdValue: r.sku,
+          FeesEstimateRequest: {
+            MarketplaceId: r.marketplaceId,
+            IsAmazonFulfilled: r.amazonFulfilled,
+            Identifier: `airstock-${i}`,
+            PriceToEstimateFees: {
+              ListingPrice: { CurrencyCode: r.currency, Amount: Number(r.price) },
+              Shipping: { CurrencyCode: r.currency, Amount: 0 },
+            },
+          },
+        })),
+      );
+      const asMoney = (m?: { CurrencyCode?: string; Amount?: number | string }) =>
+        m?.CurrencyCode && m.Amount !== undefined && Number.isFinite(Number(m.Amount))
+          ? { currency: m.CurrencyCode, amount: String(m.Amount) }
+          : null;
+      return (Array.isArray(data) ? data : []).map((r) => ({
+        marketplaceId: r.FeesEstimateIdentifier?.MarketplaceId ?? '',
+        sku: r.FeesEstimateIdentifier?.IdValue ?? '',
+        ok: r.Status === 'Success',
+        total: asMoney(r.FeesEstimate?.TotalFeesEstimate),
+        fees: (r.FeesEstimate?.FeeDetailList ?? [])
+          .map((f) => ({ type: f.FeeType ?? 'Fee', amount: asMoney(f.FinalFee ?? f.FeeAmount) }))
+          .filter((f): f is { type: string; amount: Money } => f.amount !== null),
+        error: r.Status === 'Success' ? null : (r.Error?.Message ?? r.Status ?? 'No estimate'),
+      }));
+    },
+
+    async listTransactions({ postedAfter, postedBefore, nextToken }) {
+      const params = new URLSearchParams(nextToken ? { nextToken } : { postedAfter, postedBefore });
+      const data = await call<{
+        payload?: {
+          nextToken?: string;
+          transactions?: Array<{
+            transactionId?: string;
+            transactionType?: string;
+            transactionStatus?: string;
+            description?: string;
+            postedDate?: string;
+            marketplaceDetails?: { marketplaceId?: string };
+            sellingPartnerMetadata?: { marketplaceId?: string };
+            relatedIdentifiers?: Array<{
+              relatedIdentifierName?: string;
+              relatedIdentifierValue?: string;
+            }>;
+            totalAmount?: { currencyCode?: string; currencyAmount?: number | string };
+            items?: Array<{
+              description?: string;
+              totalAmount?: { currencyCode?: string; currencyAmount?: number | string };
+              contexts?: Array<{ contextType?: string; sku?: string; quantityShipped?: number }>;
+              breakdowns?: RawBreakdown[];
+            }>;
+            breakdowns?: RawBreakdown[];
+          }>;
+        };
+      }>('GET', `/finances/2024-06-19/transactions?${params}`);
+      return {
+        nextToken: data.payload?.nextToken || null,
+        transactions: (data.payload?.transactions ?? [])
+          .filter((t) => t.transactionId && t.postedDate)
+          .map((t) => ({
+            transactionId: t.transactionId!,
+            transactionType: t.transactionType ?? 'Unknown',
+            transactionStatus: t.transactionStatus ?? null,
+            description: t.description ?? null,
+            postedDate: t.postedDate!,
+            marketplaceId:
+              t.marketplaceDetails?.marketplaceId ??
+              t.sellingPartnerMetadata?.marketplaceId ??
+              null,
+            relatedIdentifiers: (t.relatedIdentifiers ?? [])
+              .filter((r) => r.relatedIdentifierName && r.relatedIdentifierValue)
+              .map((r) => ({ name: r.relatedIdentifierName!, value: r.relatedIdentifierValue! })),
+            totalAmount: money(t.totalAmount),
+            items: (t.items ?? []).map((item) => {
+              const product = item.contexts?.find(
+                (c) => c.contextType === 'ProductContext' || c.sku,
+              );
+              return {
+                description: item.description ?? null,
+                sku: product?.sku ?? null,
+                quantity:
+                  typeof product?.quantityShipped === 'number' ? product.quantityShipped : null,
+                totalAmount: money(item.totalAmount),
+                breakdowns: breakdownsOf(item.breakdowns),
+              };
+            }),
+            breakdowns: breakdownsOf(t.breakdowns),
+          })),
+      };
+    },
+  };
+}
+
+interface RawSubmission {
+  status?: string;
+  submissionId?: string;
+  issues?: Array<{ code?: string; severity?: string; message?: string }>;
+}
+
+function submission(raw: RawSubmission): ListingSubmission {
+  return {
+    status: raw.status ?? 'INVALID',
+    submissionId: raw.submissionId ?? null,
+    issues: (raw.issues ?? []).map((i) => ({
+      code: i.code ?? '',
+      severity: i.severity ?? 'ERROR',
+      message: i.message ?? 'Amazon did not accept this change.',
+    })),
   };
 }

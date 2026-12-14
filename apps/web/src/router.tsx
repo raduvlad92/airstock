@@ -79,8 +79,15 @@ const channelsRoute = createRoute({
   getParentRoute: () => shopRoute,
   path: '/channels',
   component: ChannelsPage,
-  validateSearch: (search: Record<string, unknown>): { connected?: string } =>
-    typeof search.connected === 'string' ? { connected: search.connected } : {},
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { connected?: string; tab?: 'profit' | 'orders'; product?: string } => ({
+    ...(typeof search.connected === 'string' ? { connected: search.connected } : {}),
+    ...(search.tab === 'profit' || search.tab === 'orders' ? { tab: search.tab } : {}),
+    ...(typeof search.product === 'string' && /^[0-9a-f-]{36}$/.test(search.product)
+      ? { product: search.product }
+      : {}),
+  }),
 });
 const importsRoute = createRoute({
   getParentRoute: () => shopRoute,

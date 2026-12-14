@@ -1,0 +1,97 @@
+{
+  "/api/v1/shops/{shopId}/channels/settings": {
+    "post": {
+      "operationId": "channels.settings.update",
+      "summary": "Set the VAT rate profit takes out for one storefront",
+      "description": "Sets the VAT rate taken out of what buyers paid on one storefront where the channel does not report the tax (Amazon’s EU prices include VAT). null goes back to the marketplace country’s standard rate.",
+      "x-permission": "connections.manage",
+      "x-connection-scope": "session",
+      "x-audit-action": "channels.settings.updated",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "description": "Unique per command. Retrying with the same key within 7 days returns the original result without repeating the effect. After 7 days the key is forgotten, and a request with it runs as a new one.",
+          "schema": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "storefront": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "description": "The storefront key, connectionId:marketplaceId."
+                },
+                "vatRate": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 0.5
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "storefront",
+                "vatRate"
+              ]
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "storefront": {
+                    "type": "string"
+                  },
+                  "vatRate": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "storefront",
+                  "vatRate"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

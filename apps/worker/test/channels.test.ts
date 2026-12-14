@@ -3,7 +3,12 @@ import {
   AmazonApiError,
   type AmazonConfig,
   type AmazonDeps,
+  applyListingChanges,
+  type FeeEstimateRequest,
+  type FinanceTransaction,
   type ListingItem,
+  type ListingPatch,
+  type ListingSubmission,
   type LwaAuth,
   type MarketplaceParticipation,
   type ReportStatus,
@@ -16,12 +21,14 @@ import { runChannelRefresh } from '../src/channels.ts';
 import { cookieHeader, cookiesFrom, json, PUBLIC_URL } from './setup.ts';
 import { type Merchant, type ShopifyHarness, shopifyHarness } from './shopify-harness.ts';
 
-// Sales channels overview (ADR 0039): per connected storefront (a Shopify store, an Amazon
-// marketplace) which products are listed and buyable, at which price, and what they sold.
+// Sales channels (ADR 0039, ADR 0040): per connected storefront (a Shopify store, an Amazon
+// marketplace) which products are listed and buyable, at which price, and what they sold; the
+// profit after fees, refunds, VAT, and cost; and Amazon listing changes in every marketplace.
 // Shopify is the fake store of the connector tests; Amazon is a fake Selling Partner API.
 
 const DE = 'A1PA6795UKMFR9';
 const FR = 'A13V1IB3VIYZZH';
+const PL = 'A1C3SOZRARQ6R3';
 const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
 
 /** One seller account as the Selling Partner API shows it. */
@@ -58,6 +65,7 @@ class FakeSeller implements AmazonApi {
     };
   }
   async createReport(input: { reportType: string; marketplaceIds: string[] }) {
+    this.refuse('report');
     this.reports.push(input);
     return `report-${this.reports.length}`;
   }
@@ -67,6 +75,112 @@ class FakeSeller implements AmazonApi {
   }
   async getReportDocument() {
     return this.report;
+  }
+  /** Shipping templates by marketplace. */
+  readonly templates = new Map<string, Array<{ id: string; name: string }>>();
+  /** Finance transactions Amazon lists, and the page size it uses. */
+  transactions: FinanceTransaction[] = [];
+  /** Total fees Amazon estimates per unit, by marketplace/SKU. */
+  readonly feeTotals = new Map<string, string>();
+  readonly patches: Array<{
+    sku: string;
+    marketplaceId: string;
+    productType: string;
+    patches: ListingPatch[];
+  }> = [];
+  readonly puts: Array<{
+    sku: string;
+    marketplaceId: string;
+    productType: string;
+    attributes: unknown;
+  }> = [];
+  /** What Amazon answers to the next submissions, in turn; ACCEPTED once they run out. */
+  submissions: Array<ListingSubmission | Error> = [];
+  /** Parts Amazon refuses (403), as a missing role would. */
+  refused = new Set<'templates' | 'finances' | 'estimates' | 'report'>();
+  readonly estimateRequests: FeeEstimateRequest[][] = [];
+
+  private refuse(part: 'templates' | 'finances' | 'estimates' | 'report') {
+    if (this.refused.has(part)) {
+      throw new AmazonApiError('Amazon refused access to this account.', 403, false, true);
+    }
+  }
+  private submit(): ListingSubmission {
+    const next = this.submissions.shift();
+    if (next instanceof Error) throw next;
+    return (
+      next ?? {
+        status: 'ACCEPTED',
+        submissionId: `sub-${this.patches.length + this.puts.length}`,
+        issues: [],
+      }
+    );
+  }
+  async patchListing(
+    _seller: string,
+    sku: string,
+    marketplaceId: string,
+    body: { productType: string; patches: ListingPatch[] },
+  ) {
+    this.calls.push(`patch:${marketplaceId}:${sku}`);
+    const result = this.submit();
+    this.patches.push({ sku, marketplaceId, ...body });
+    return result;
+  }
+  async putListing(
+    _seller: string,
+    sku: string,
+    marketplaceId: string,
+    body: { productType: string; requirements: 'LISTING_OFFER_ONLY'; attributes: unknown },
+  ) {
+    this.calls.push(`put:${marketplaceId}:${sku}`);
+    const result = this.submit();
+    this.puts.push({
+      sku,
+      marketplaceId,
+      productType: body.productType,
+      attributes: body.attributes,
+    });
+    return result;
+  }
+  async shippingTemplates(_seller: string, marketplaceId: string) {
+    this.refuse('templates');
+    this.calls.push(`templates:${marketplaceId}`);
+    return this.templates.get(marketplaceId) ?? [];
+  }
+  async feeEstimates(requests: FeeEstimateRequest[]) {
+    this.refuse('estimates');
+    this.estimateRequests.push(requests);
+    return requests.map((r) => {
+      const total = this.feeTotals.get(`${r.marketplaceId}/${r.sku}`);
+      return {
+        marketplaceId: r.marketplaceId,
+        sku: r.sku,
+        ok: total !== undefined,
+        total: total ? { currency: r.currency, amount: total } : null,
+        fees: total
+          ? [{ type: 'ReferralFee', amount: { currency: r.currency, amount: total } }]
+          : [],
+        error: total ? null : 'The item is not found.',
+      };
+    });
+  }
+  async listTransactions(input: {
+    postedAfter: string;
+    postedBefore: string;
+    nextToken?: string | null;
+  }) {
+    this.refuse('finances');
+    this.calls.push(`transactions:${input.nextToken ?? ''}`);
+    const inRange = this.transactions.filter(
+      (t) => t.postedDate >= input.postedAfter && t.postedDate < input.postedBefore,
+    );
+    const start = Number(input.nextToken ?? 0);
+    const end = Math.min(inRange.length, start + 2);
+    return {
+      transactions: inRange.slice(start, end),
+      nextToken: end < inRange.length ? String(end) : null,
+    };
   }
 }
 
@@ -159,6 +273,30 @@ beforeAll(async () => {
         ),
         getReport: authed((s) => s.getReport()),
         getReportDocument: authed((s) => s.getReportDocument()),
+        patchListing: authed(
+          (
+            s,
+            a: string,
+            b: string,
+            c: string,
+            d: { productType: string; patches: ListingPatch[] },
+          ) => s.patchListing(a, b, c, d),
+        ),
+        putListing: authed(
+          (
+            s,
+            a: string,
+            b: string,
+            c: string,
+            d: { productType: string; requirements: 'LISTING_OFFER_ONLY'; attributes: unknown },
+          ) => s.putListing(a, b, c, d),
+        ),
+        shippingTemplates: authed((s, a: string, b: string) => s.shippingTemplates(a, b)),
+        feeEstimates: authed((s, r: FeeEstimateRequest[]) => s.feeEstimates(r)),
+        listTransactions: authed(
+          (s, i: { postedAfter: string; postedBefore: string; nextToken?: string | null }) =>
+            s.listTransactions(i),
+        ),
       };
     },
   };
@@ -686,5 +824,563 @@ describe('connecting Amazon with Airstock’s app', () => {
     });
     expect(refused.status).toBeGreaterThanOrEqual(400);
     expect(refused.headers.get('location')).toBeNull();
+  });
+});
+
+describe('channel profit and Amazon listing changes', () => {
+  let m: Merchant;
+  let connectionId: string;
+  let seller: FakeSeller;
+  const tag = uuidv7().slice(-6).toUpperCase();
+  const sku = { shirt: `PSHIRT-${tag}`, mug: `PMUG-${tag}` };
+  let products: { shirt: string; mug: string };
+  const HEADER = [
+    'amazon-order-id',
+    'purchase-date',
+    'order-status',
+    'fulfillment-channel',
+    'sales-channel',
+    'order-item-id',
+    'sku',
+    'quantity',
+    'currency',
+    'item-price',
+    'item-tax',
+    'shipping-price',
+  ].join('\t');
+  const breakdown = (
+    type: string,
+    amount?: string,
+    children: FinanceTransaction['breakdowns'] = [],
+  ) => ({
+    type,
+    amount: amount === undefined ? null : { currency: 'EUR', amount },
+    breakdowns: children,
+  });
+  const transaction = (
+    id: string,
+    type: string,
+    over: Partial<FinanceTransaction>,
+  ): FinanceTransaction => ({
+    transactionId: `${id}-${tag}`,
+    transactionType: type,
+    transactionStatus: 'RELEASED',
+    description: null,
+    postedDate: daysAgo(1),
+    marketplaceId: DE,
+    relatedIdentifiers: [],
+    totalAmount: null,
+    items: [],
+    breakdowns: [],
+    ...over,
+  });
+  const detailed = (sku: string, price: string, over: Partial<ListingItem>): ListingItem => ({
+    ...listing(sku, price),
+    productType: 'SHIRT',
+    condition: 'new_new',
+    fulfillmentChannels: ['DEFAULT'],
+    quantity: 7,
+    shippingTemplateId: null,
+    issues: [],
+    image: null,
+    ...over,
+  });
+  const get = async (path: string) => {
+    const res = await h.dashboard(m.cookie, `/shops/${m.shopId}${path}`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return json(res);
+  };
+  const ask = (marketplaces: object[], forSku = sku.shirt) =>
+    h.command(m.cookie, `/shops/${m.shopId}/amazon/listings`, {
+      connectionId,
+      sku: forSku,
+      marketplaces,
+    });
+
+  beforeAll(async () => {
+    m = await h.merchant('Profit shop');
+    const shirt = await h.item(m, 'Linen shirt', sku.shirt);
+    const mug = await h.item(m, 'Clay mug', sku.mug);
+    products = { shirt: shirt.productId, mug: mug.productId };
+    // The shirt cost 20.00; the mug has no cost yet.
+    await ownerQuery(
+      `insert into variant_costs (shop_id, variant_id, default_cost) values ($1, $2, 20)
+       on conflict (shop_id, variant_id) do update set default_cost = 20`,
+      [m.shopId, shirt.variantId],
+    );
+    await ownerQuery(
+      `insert into exchange_rates (currency, on_date, per_eur)
+       values ('PLN', current_date - 40, 4.25)
+       on conflict (currency, on_date) do update set per_eur = excluded.per_eur`,
+    );
+
+    seller = new FakeSeller();
+    seller.pageSize = 20;
+    seller.reportStatuses = [];
+    seller.participations.push({
+      id: PL,
+      name: 'Amazon.pl',
+      countryCode: 'PL',
+      currency: 'PLN',
+      participating: true,
+    });
+    seller.listings.set(DE, [
+      detailed(sku.shirt, '59.50', { shippingTemplateId: 'de-std' }),
+      detailed(sku.mug, '23.80', { fulfillmentChannels: ['AMAZON_EU'], quantity: null }),
+    ]);
+    seller.listings.set(FR, [detailed(sku.shirt, '44.00', { shippingTemplateId: 'fr-std' })]);
+    seller.templates.set(DE, [
+      { id: 'de-std', name: 'Standard' },
+      { id: 'de-exp', name: 'Express' },
+    ]);
+    seller.templates.set(FR, [{ id: 'fr-std', name: 'Colissimo' }]);
+    seller.templates.set(PL, [{ id: 'pl-std', name: 'InPost' }]);
+    seller.feeTotals.set(`${DE}/${sku.mug}`, '5.20');
+    seller.feeTotals.set(`${FR}/${sku.shirt}`, '6.60');
+    seller.report = [
+      HEADER,
+      // Two shirts on Amazon.de; Amazon reports their VAT.
+      [
+        `401-1-${tag}`,
+        daysAgo(2),
+        'Shipped',
+        'Merchant',
+        'Amazon.de',
+        '1',
+        sku.shirt,
+        '2',
+        'EUR',
+        '119.00',
+        '19.00',
+        '0',
+      ],
+      // A mug Amazon ships; no VAT in the report, so the German rate applies.
+      [
+        `401-2-${tag}`,
+        daysAgo(3),
+        'Shipped',
+        'Amazon',
+        'Amazon.de',
+        '2',
+        sku.mug,
+        '1',
+        'EUR',
+        '23.80',
+        '',
+        '',
+      ],
+      [
+        `401-3-${tag}`,
+        daysAgo(3),
+        'Shipped',
+        'Merchant',
+        'Amazon.fr',
+        '3',
+        sku.shirt,
+        '1',
+        'EUR',
+        '44.00',
+        '',
+        '',
+      ],
+      // Złoty, converted at 4.25 a euro.
+      [
+        `401-4-${tag}`,
+        daysAgo(4),
+        'Shipped',
+        'Merchant',
+        'Amazon.pl',
+        '4',
+        sku.shirt,
+        '1',
+        'PLN',
+        '212.50',
+        '',
+        '',
+      ],
+      [
+        `401-5-${tag}`,
+        daysAgo(4),
+        'Cancelled',
+        'Merchant',
+        'Amazon.de',
+        '5',
+        sku.shirt,
+        '1',
+        'EUR',
+        '',
+        '',
+        '',
+      ],
+    ]
+      .map((r) => (Array.isArray(r) ? r.join('\t') : r))
+      .join('\n');
+    seller.transactions = [
+      transaction('T1', 'Shipment', {
+        relatedIdentifiers: [{ name: 'ORDER_ID', value: `401-1-${tag}` }],
+        items: [
+          {
+            description: null,
+            sku: sku.shirt,
+            quantity: 2,
+            totalAmount: null,
+            breakdowns: [
+              breakdown('Sales', undefined, [breakdown('Principal', '119.00')]),
+              breakdown('Expenses', undefined, [breakdown('Commission', '-17.85')]),
+            ],
+          },
+        ],
+      }),
+      transaction('T2', 'Refund', {
+        relatedIdentifiers: [{ name: 'ORDER_ID', value: `401-1-${tag}` }],
+        items: [
+          {
+            description: null,
+            sku: sku.shirt,
+            quantity: 1,
+            totalAmount: null,
+            breakdowns: [
+              breakdown('Sales', undefined, [breakdown('Principal', '-59.50')]),
+              breakdown('Expenses', undefined, [breakdown('Commission', '7.14')]),
+            ],
+          },
+        ],
+      }),
+      transaction('T3', 'ServiceFee', {
+        breakdowns: [breakdown('Expenses', undefined, [breakdown('Subscription', '-39.00')])],
+      }),
+      // The release of a deferred payment: the deferred one already counted.
+      transaction('T4', 'Shipment', {
+        relatedIdentifiers: [
+          { name: 'ORDER_ID', value: `401-1-${tag}` },
+          { name: 'DEFERRED_TRANSACTION_ID', value: `T1-${tag}` },
+        ],
+        totalAmount: { currency: 'EUR', amount: '101.15' },
+      }),
+    ];
+    sellers.set(`Atzr|profit-${tag}`, seller);
+    clients.set(`profit-client-${tag}`, 'profit-secret');
+    const res = await connectOwnApp(m, {
+      marketplaceId: DE,
+      sellerId: `A2PROFIT${tag}`,
+      clientId: `profit-client-${tag}`,
+      clientSecret: 'profit-secret',
+      refreshToken: `Atzr|profit-${tag}`,
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    connectionId = (await json(res)).connectionId;
+    await refresh(m.shopId, 'amazon', connectionId);
+  });
+
+  it('reads fees, refunds, templates, and Amazon’s fee estimates with the listings', async () => {
+    expect(seller.calls.filter((c) => c.startsWith('transactions:'))).toEqual([
+      'transactions:',
+      'transactions:2',
+    ]);
+    expect(seller.calls.filter((c) => c.startsWith('templates:'))).toEqual([
+      `templates:${DE}`,
+      `templates:${FR}`,
+      `templates:${PL}`,
+    ]);
+    // One estimate per active listing, at its price, FBA where Amazon ships it.
+    expect(seller.estimateRequests.flat()).toEqual(
+      expect.arrayContaining([
+        {
+          marketplaceId: DE,
+          sku: sku.mug,
+          price: '23.8000',
+          currency: 'EUR',
+          amazonFulfilled: true,
+        },
+        {
+          marketplaceId: FR,
+          sku: sku.shirt,
+          price: '44.0000',
+          currency: 'EUR',
+          amazonFulfilled: false,
+        },
+      ]),
+    );
+    const lines = await ownerQuery<{ external_id: string; kind: string; amount: string }>(
+      `select external_id, kind, amount::text from channel_finance_lines
+       where connection_id = $1 order by external_id`,
+      [connectionId],
+    );
+    expect(lines.map((l) => [l.external_id.replace(`-${tag}`, ''), l.kind, l.amount])).toEqual([
+      ['T1/0/0', 'charge', '119.0000'],
+      ['T1/0/1', 'fee', '-17.8500'],
+      ['T2/0/0', 'refund', '-59.5000'],
+      ['T2/0/1', 'fee', '7.1400'],
+      ['T3/t/0', 'fee', '-39.0000'],
+    ]);
+    const o = await overview(m);
+    expect(o.storefronts.map((f: { name: string }) => f.name)).toEqual([
+      'Amazon.de',
+      'Amazon.fr',
+      'Amazon.pl',
+    ]);
+    expect(o.storefronts[0].refresh).toMatchObject({ status: 'done', warning: null });
+  });
+
+  it('profit per storefront and product: revenue, refunds, VAT, fees, estimates, cost', async () => {
+    const p = await get('/channels/profit?days=30');
+    expect(p.currency).toBe('EUR');
+    const de = p.storefronts.find((f: { marketplaceId: string }) => f.marketplaceId === DE);
+    expect(de).toMatchObject({
+      key: `${connectionId}:${DE}`,
+      name: 'Amazon.de',
+      units: 3,
+      revenue: '142.80',
+      refunds: '-59.50',
+      // 19.00 reported + 23.80 × 19/119 − 59.50 × 19/119
+      vat: '13.30',
+      fees: '-49.71',
+      feesEstimated: '-5.20',
+      cost: '40.00',
+      profit: '-24.91',
+      unitsWithoutCost: 1,
+      vatRate: 0.19,
+      vatRateIsDefault: true,
+    });
+    const pl = p.storefronts.find((f: { marketplaceId: string }) => f.marketplaceId === PL);
+    expect(pl).toMatchObject({ revenue: '50.00', vat: '9.35', cost: '20.00', profit: '20.65' });
+    const fr = p.storefronts.find((f: { marketplaceId: string }) => f.marketplaceId === FR);
+    expect(fr).toMatchObject({ revenue: '44.00', vat: '7.33', feesEstimated: '-6.60' });
+    expect(p.totals).toMatchObject({ units: 5, revenue: '236.80', unitsWithoutCost: 1 });
+
+    const shirt = p.products.find((x: { productId: string }) => x.productId === products.shirt);
+    // The subscription fee is the account's, not the shirt's.
+    expect(shirt).toMatchObject({ units: 4, revenue: '213.00', fees: '-10.71', cost: '80.00' });
+    expect(p.total).toBe(2);
+
+    // A storefront's own VAT rate replaces the country's standard one.
+    const set = await h.command(m.cookie, `/shops/${m.shopId}/channels/settings`, {
+      storefront: `${connectionId}:${FR}`,
+      vatRate: 0.055,
+    });
+    expect(set.status, await set.clone().text()).toBe(200);
+    const after = await get('/channels/profit?days=30');
+    expect(
+      after.storefronts.find((f: { marketplaceId: string }) => f.marketplaceId === FR),
+    ).toMatchObject({ vat: '2.29', vatRate: 0.055, vatRateIsDefault: false });
+    await h.command(m.cookie, `/shops/${m.shopId}/channels/settings`, {
+      storefront: `${connectionId}:${FR}`,
+      vatRate: null,
+    });
+  });
+
+  it('orders: newest first, with a Seller Central link and each order’s profit', async () => {
+    const o = await get('/channels/orders?days=30');
+    expect(o.orders.map((x: { orderId: string }) => x.orderId)).toEqual([
+      `401-1-${tag}`,
+      `401-2-${tag}`,
+      `401-3-${tag}`,
+      `401-4-${tag}`,
+    ]);
+    expect(o.orders[0]).toMatchObject({
+      channel: 'amazon',
+      storefront: 'Amazon.de',
+      status: 'Shipped',
+      fulfillment: 'merchant',
+      url: `https://sellercentral-europe.amazon.com/orders-v3/order/401-1-${tag}`,
+      paid: '119.00',
+      lines: [expect.objectContaining({ sku: sku.shirt, productId: products.shirt, quantity: 2 })],
+      // 119.00 − 59.50 refund − 9.50 VAT − 10.71 fees − 40.00 cost
+      numbers: expect.objectContaining({ profit: '-0.71' }),
+    });
+    expect(o.orders[1]).toMatchObject({ fulfillment: 'channel' });
+    const mugOnly = await get(`/channels/orders?days=30&productId=${products.mug}`);
+    expect(mugOnly.orders.map((x: { orderId: string }) => x.orderId)).toEqual([`401-2-${tag}`]);
+  });
+
+  it('one product: per storefront numbers, fees by type, and its listings in every marketplace', async () => {
+    const p = await get(`/channels/products/${products.shirt}?days=30`);
+    const de = p.storefronts.find((f: { key: string }) => f.key === `${connectionId}:${DE}`);
+    expect(de.feesByType).toEqual(
+      expect.arrayContaining([
+        { kind: 'fee', type: 'Commission', amount: '-10.71' },
+        { kind: 'refund', type: 'Principal', amount: '-59.50' },
+      ]),
+    );
+    const [account] = p.amazon;
+    expect(account.marketplaces.map((x: { name: string }) => x.name)).toEqual([
+      'Amazon.de',
+      'Amazon.fr',
+      'Amazon.pl',
+    ]);
+    const [deMarket, frMarket, plMarket] = account.marketplaces;
+    expect(deMarket.shippingTemplates).toEqual([
+      { id: 'de-exp', name: 'Express' },
+      { id: 'de-std', name: 'Standard' },
+    ]);
+    expect(deMarket.listings).toEqual([
+      expect.objectContaining({
+        sku: sku.shirt,
+        status: 'active',
+        price: '59.50',
+        fulfillment: 'merchant',
+        quantity: 7,
+        shippingTemplateId: 'de-std',
+        shippingTemplateName: 'Standard',
+      }),
+    ]);
+    expect(frMarket.listings[0].feeEstimate).toMatchObject({ total: '6.60', currency: 'EUR' });
+    expect(plMarket.listings).toEqual([]);
+  });
+
+  it('changes price, quantity, template, and title, and lists the product on Amazon.pl', async () => {
+    const res = await ask([
+      { marketplaceId: DE, price: '62.90', quantity: 5, shippingTemplateId: 'de-exp' },
+      { marketplaceId: FR, title: 'Chemise en lin' },
+      { marketplaceId: PL, price: '249.00', quantity: 3, shippingTemplateId: 'pl-std' },
+    ]);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const { changes } = await json(res);
+    expect(changes.map((c: { kind: string }) => c.kind)).toEqual(['update', 'update', 'offer']);
+    const ids = changes.map((c: { changeId: string }) => c.changeId);
+
+    expect(await applyListingChanges(amazonDeps(), m.shopId, connectionId, ids)).toBeNull();
+    // One call per marketplace, in any order.
+    const patchOf = (id: string) => seller.patches.find((x) => x.marketplaceId === id)!;
+    expect(seller.patches).toHaveLength(2);
+    expect(patchOf(DE).productType).toBe('SHIRT');
+    expect(patchOf(FR).productType).toBe('SHIRT');
+    expect(patchOf(DE).patches).toEqual([
+      expect.objectContaining({
+        op: 'merge',
+        path: '/attributes/purchasable_offer',
+        value: [expect.objectContaining({ marketplace_id: DE, currency: 'EUR' })],
+      }),
+      {
+        op: 'merge',
+        path: '/attributes/fulfillment_availability',
+        value: [{ fulfillment_channel_code: 'DEFAULT', quantity: 5 }],
+      },
+      {
+        op: 'replace',
+        path: '/attributes/merchant_shipping_group',
+        value: [{ value: 'de-exp', marketplace_id: DE }],
+      },
+    ]);
+    expect(patchOf(FR).patches).toEqual([
+      {
+        op: 'replace',
+        path: '/attributes/item_name',
+        value: [{ value: 'Chemise en lin', language_tag: 'fr_FR', marketplace_id: FR }],
+      },
+    ]);
+    expect(seller.puts).toEqual([
+      expect.objectContaining({
+        sku: sku.shirt,
+        marketplaceId: PL,
+        productType: 'SHIRT',
+        attributes: expect.objectContaining({
+          merchant_suggested_asin: [{ value: expect.stringMatching(/^B0/), marketplace_id: PL }],
+          purchasable_offer: [expect.objectContaining({ currency: 'PLN' })],
+          fulfillment_availability: [{ fulfillment_channel_code: 'DEFAULT', quantity: 3 }],
+          merchant_shipping_group: [{ value: 'pl-std', marketplace_id: PL }],
+        }),
+      }),
+    ]);
+
+    // Accepted changes show at once; the offer shows as a listing Amazon still checks.
+    const p = await get(`/channels/products/${products.shirt}?days=30`);
+    expect(p.changes.map((c: { status: string }) => c.status)).toEqual([
+      'accepted',
+      'accepted',
+      'accepted',
+    ]);
+    const [deMarket, frMarket, plMarket] = p.amazon[0].marketplaces;
+    expect(deMarket.listings[0]).toMatchObject({
+      price: '62.90',
+      quantity: 5,
+      shippingTemplateId: 'de-exp',
+      shippingTemplateName: 'Express',
+    });
+    expect(frMarket.listings[0].title).toBe('Chemise en lin');
+    expect(plMarket.listings[0]).toMatchObject({
+      sku: sku.shirt,
+      price: '249.00',
+      currency: 'PLN',
+    });
+  });
+
+  it('says what cannot be changed before asking Amazon', async () => {
+    const res = await ask(
+      [
+        { marketplaceId: DE, quantity: 4 },
+        { marketplaceId: FR, shippingTemplateId: 'not-a-template' },
+        { marketplaceId: 'A1RKKUPIHCS9HS', price: '30.00' },
+      ],
+      sku.mug,
+    );
+    expect(res.status).toBe(400);
+    const problem = await json(res);
+    expect(problem.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'marketplaces.0.quantity',
+          message: expect.stringContaining('FBA'),
+        }),
+        expect.objectContaining({ path: 'marketplaces.1.shippingTemplateId' }),
+        expect.objectContaining({
+          path: 'marketplaces.2.marketplaceId',
+          message: 'This Amazon account does not sell in that marketplace.',
+        }),
+      ]),
+    );
+    const unknown = await ask([{ marketplaceId: FR, price: '10.00' }], `NOPE-${tag}`);
+    expect(unknown.status).toBe(400);
+    expect(JSON.stringify(await json(unknown))).toContain('List it in Seller Central first');
+  });
+
+  it('a refused change keeps the listing and shows Amazon’s reason; an outage is retried', async () => {
+    seller.submissions = [
+      {
+        status: 'INVALID',
+        submissionId: 'sub-bad',
+        issues: [{ code: '90220', severity: 'ERROR', message: 'The price is too high.' }],
+      },
+    ];
+    const refused = await json(await ask([{ marketplaceId: DE, price: '999.00' }]));
+    const refusedId = refused.changes[0].changeId;
+    expect(await applyListingChanges(amazonDeps(), m.shopId, connectionId, [refusedId])).toBeNull();
+
+    seller.submissions = [new AmazonApiError('Amazon is down.', 503, true)];
+    const later = await json(await ask([{ marketplaceId: DE, quantity: 9 }]));
+    const laterId = later.changes[0].changeId;
+    const delay = await applyListingChanges(amazonDeps(), m.shopId, connectionId, [laterId]);
+    expect(delay).toBeGreaterThan(0);
+    let p = await get(`/channels/products/${products.shirt}?days=30`);
+    expect(p.changes.find((c: { changeId: string }) => c.changeId === refusedId)).toMatchObject({
+      status: 'invalid',
+      issues: [{ severity: 'ERROR', message: 'The price is too high.' }],
+    });
+    expect(p.changes.find((c: { changeId: string }) => c.changeId === laterId).status).toBe(
+      'queued',
+    );
+    expect(p.amazon[0].marketplaces[0].listings[0].price).toBe('62.90');
+
+    expect(await applyListingChanges(amazonDeps(), m.shopId, connectionId, [laterId])).toBeNull();
+    p = await get(`/channels/products/${products.shirt}?days=30`);
+    expect(p.amazon[0].marketplaces[0].listings[0].quantity).toBe(9);
+  });
+
+  it('a missing role skips its part and says which role to add', async () => {
+    seller.refused.add('finances');
+    seller.refused.add('templates');
+    await h.command(m.cookie, `/shops/${m.shopId}/channels/refresh`, { connectionId });
+    expect(await refresh(m.shopId, 'amazon', connectionId)).toEqual([]);
+    const o = await overview(m);
+    expect(o.storefronts[0].refresh).toMatchObject({
+      status: 'done',
+      warning: expect.stringContaining('Finance and Accounting'),
+    });
+    // What was read before stays.
+    const p = await get('/channels/profit?days=30');
+    expect(p.storefronts.find((f: { marketplaceId: string }) => f.marketplaceId === DE).fees).toBe(
+      '-49.71',
+    );
+    seller.refused.clear();
   });
 });

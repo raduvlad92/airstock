@@ -1,9 +1,11 @@
 import {
+  type ChannelFinanceLine,
   type ChannelListing,
   type ChannelSale,
   dropListingsNotSeenSince,
   finishRefresh,
   type RefreshState,
+  replaceOrderFinanceLines,
   SHOPIFY_ORDER_DAYS,
   saveListings,
   saveRefreshStep,
@@ -68,6 +70,14 @@ export function salesOf(order: ChannelOrder): ChannelSale[] {
   return order.lines.map((l) => {
     const quantity = order.cancelledAt ? 0 : Math.max(0, l.currentQuantity);
     const unit = l.unitPrice === null ? null : Number(l.unitPrice);
+    // Tax is on the original quantity; the part of what buyers still pay. With prices that
+    // exclude tax, none of the amount is tax.
+    const lineTax = l.tax === null || l.tax === undefined ? null : Number(l.tax);
+    const tax = !order.taxesIncluded
+      ? 0
+      : lineTax === null || !Number.isFinite(lineTax) || l.quantity <= 0
+        ? null
+        : (lineTax * quantity) / l.quantity;
     return {
       externalLineId: l.lineId,
       externalOrderId: order.orderId,
@@ -78,8 +88,52 @@ export function salesOf(order: ChannelOrder): ChannelSale[] {
       amount: unit === null || !Number.isFinite(unit) ? null : (unit * quantity).toFixed(4),
       currency: l.currency,
       cancelled: Boolean(order.cancelledAt),
+      tax: tax === null ? null : tax.toFixed(4),
+      orderStatus: order.cancelledAt ? 'CANCELLED' : (order.fulfillmentStatus ?? null),
+      fulfillment: 'merchant',
     };
   });
+}
+
+/**
+ * Shopify Payments fees of an order (ADR 0040), split over its lines by what buyers paid for
+ * each, so a product carries its share. An order with nothing paid keeps them on the order.
+ */
+export function feesOf(order: ChannelOrder): ChannelFinanceLine[] {
+  const fees = order.fees ?? [];
+  if (fees.length === 0) return [];
+  const lines = salesOf(order).filter((l) => Number(l.amount ?? 0) > 0);
+  const total = lines.reduce((sum, l) => sum + Number(l.amount), 0);
+  const out: ChannelFinanceLine[] = [];
+  for (const fee of fees) {
+    const amount = Number(fee.amount);
+    if (!Number.isFinite(amount) || amount === 0) continue;
+    if (total <= 0) {
+      out.push({
+        externalId: `${order.orderId}/fee/${fee.id}`,
+        postedAt: fee.createdAt,
+        externalOrderId: order.orderId,
+        kind: 'fee',
+        type: fee.type || 'PAYMENT_FEE',
+        amount: (-amount).toFixed(4),
+        currency: fee.currency,
+      });
+      continue;
+    }
+    for (const l of lines) {
+      out.push({
+        externalId: `${order.orderId}/fee/${fee.id}/${l.externalLineId}`,
+        postedAt: fee.createdAt,
+        externalOrderId: order.orderId,
+        sku: l.sku ?? null,
+        kind: 'fee',
+        type: fee.type || 'PAYMENT_FEE',
+        amount: ((-amount * Number(l.amount)) / total).toFixed(4),
+        currency: fee.currency,
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -139,9 +193,17 @@ export async function refreshShopifyChannel(
   for (;;) {
     const page = await store.admin.channelOrders(step.ordersSince, step.cursor ?? null);
     const refreshedAt = new Date();
-    await deps.db.transaction({ shopId, userId: null }, (tx) =>
-      saveSales(tx, 'shopify', connectionId, page.orders.flatMap(salesOf), refreshedAt),
-    );
+    await deps.db.transaction({ shopId, userId: null }, async (tx) => {
+      await saveSales(tx, 'shopify', connectionId, page.orders.flatMap(salesOf), refreshedAt);
+      await replaceOrderFinanceLines(
+        tx,
+        'shopify',
+        connectionId,
+        page.orders.map((o) => o.orderId),
+        page.orders.flatMap(feesOf),
+        refreshedAt,
+      );
+    });
     step.cursor = page.next;
     if (!page.next) break;
     if (now() - started >= budgetMs) return pause();

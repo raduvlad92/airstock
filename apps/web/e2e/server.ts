@@ -11,8 +11,14 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type AmazonApi, AmazonApiError, type AmazonConfig } from '@airstock/amazon';
 import {
+  type AmazonApi,
+  AmazonApiError,
+  type AmazonConfig,
+  applyListingChanges,
+} from '@airstock/amazon';
+import {
+  AMAZON_LISTING_TOPIC,
   type AuditEvent,
   CHANNEL_REFRESH_TOPIC,
   type Channel,
@@ -140,40 +146,200 @@ const webhookDeps = {
   },
   schedule: async () => {},
 };
-// Amazon (ADR 0039): one seller account, connected with its own app. Amazon accepts the client
-// secret "e2e-secret" and the refresh token "Atzr|e2e"; the account sells on Amazon.de.
+// Amazon (ADR 0039, ADR 0040): one seller account, connected with its own app. Amazon accepts
+// the client secret "e2e-secret" and the refresh token "Atzr|e2e"; the account sells on
+// Amazon.de, .fr, .it, and .pl, with shipping templates per marketplace, fees, and a refund.
 const AMAZON_DE = 'A1PA6795UKMFR9';
+const AMAZON_FR = 'A13V1IB3VIYZZH';
+const AMAZON_IT = 'APJ6JRA9NG5V4';
+const AMAZON_PL = 'A1C3SOZRARQ6R3';
 const amazonRefused = () =>
   new AmazonApiError('Amazon refused the access. Connect the account again.', 400, false, true);
-const e2eSeller: AmazonApi = {
-  marketplaceParticipations: async () => [
-    { id: AMAZON_DE, name: 'Amazon.de', countryCode: 'DE', currency: 'EUR', participating: true },
+const e2eListings: Record<string, Array<[string, string, string, boolean, string, string]>> = {
+  [AMAZON_DE]: [
+    ['E2E-SHIRT', 'B0E2ESHIRT', 'Linen shirt', true, '42.00', 'DEFAULT'],
+    ['E2E-MUG', 'B0E2EMUG01', 'Clay mug', false, '12.00', 'DEFAULT'],
+    ['AMZ-BUNDLE', 'B0E2EBUNDL', 'Gift bundle', true, '59.00', 'AMAZON_EU'],
   ],
-  searchListings: async () => ({
-    total: 3,
-    nextToken: null,
-    items: [
-      ['E2E-SHIRT', 'B0E2ESHIRT', 'Linen shirt', true, '42.00'],
-      ['E2E-MUG', 'B0E2EMUG01', 'Clay mug', false, '12.00'],
-      ['AMZ-BUNDLE', 'B0E2EBUNDL', 'Gift bundle', true, '59.00'],
-    ].map(([sku, asin, title, buyable, price]) => ({
-      sku: sku as string,
-      asin: asin as string,
-      title: title as string,
-      statuses: buyable ? ['BUYABLE', 'DISCOVERABLE'] : ['DISCOVERABLE'],
-      price: price as string,
-      currency: 'EUR',
-      createdDate: null,
+  [AMAZON_FR]: [['E2E-SHIRT', 'B0E2ESHIRT', 'Chemise en lin', true, '44.00', 'DEFAULT']],
+  [AMAZON_IT]: [],
+  [AMAZON_PL]: [],
+};
+const e2eTemplates: Record<string, Array<{ id: string; name: string }>> = {
+  [AMAZON_DE]: [
+    { id: 'legacy-template-id', name: 'Standardvorlage Amazon' },
+    { id: 'de-express', name: 'DHL Express' },
+  ],
+  [AMAZON_FR]: [{ id: 'fr-standard', name: 'Colissimo' }],
+  [AMAZON_IT]: [{ id: 'it-standard', name: 'Poste Italiane' }],
+  [AMAZON_PL]: [{ id: 'pl-standard', name: 'InPost' }],
+};
+const e2eAmazonState = {
+  /** Offers listed from Airstock: marketplace/SKU → price. */
+  offers: new Map<string, string>(),
+  prices: new Map<string, string>(),
+};
+const daysAgoIso = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const e2eSeller: AmazonApi = {
+  marketplaceParticipations: async () =>
+    [
+      [AMAZON_DE, 'Amazon.de', 'DE', 'EUR'],
+      [AMAZON_FR, 'Amazon.fr', 'FR', 'EUR'],
+      [AMAZON_IT, 'Amazon.it', 'IT', 'EUR'],
+      [AMAZON_PL, 'Amazon.pl', 'PL', 'PLN'],
+    ].map(([id, name, countryCode, currency]) => ({
+      id: id!,
+      name: name!,
+      countryCode: countryCode!,
+      currency: currency!,
+      participating: true,
     })),
-  }),
+  searchListings: async (_seller, marketplaceId) => {
+    const rows = [...(e2eListings[marketplaceId] ?? [])];
+    for (const [key, price] of e2eAmazonState.offers) {
+      const [mp, sku] = key.split('/');
+      if (mp === marketplaceId && !rows.some((r) => r[0] === sku)) {
+        rows.push([sku!, 'B0E2ESHIRT', 'Linen shirt', true, price, 'DEFAULT']);
+      }
+    }
+    return {
+      total: rows.length,
+      nextToken: null,
+      items: rows.map(([sku, asin, title, buyable, price, channel]) => ({
+        sku,
+        asin,
+        title,
+        statuses: buyable ? ['BUYABLE', 'DISCOVERABLE'] : ['DISCOVERABLE'],
+        price: e2eAmazonState.prices.get(`${marketplaceId}/${sku}`) ?? price,
+        currency: marketplaceId === AMAZON_PL ? 'PLN' : 'EUR',
+        createdDate: null,
+        productType: 'SHIRT',
+        condition: 'new_new',
+        fulfillmentChannels: [channel],
+        quantity: channel === 'DEFAULT' ? 7 : null,
+        shippingTemplateId:
+          channel === 'DEFAULT' ? (e2eTemplates[marketplaceId]?.[0]?.id ?? null) : null,
+        issues:
+          sku === 'E2E-MUG'
+            ? [{ severity: 'ERROR', message: 'The main image is missing a white background.' }]
+            : [],
+        image: null,
+      })),
+    };
+  },
   createReport: async () => 'e2e-report',
   getReport: async () => ({ status: 'DONE', documentId: 'e2e-doc' }),
   getReportDocument: async () =>
     [
-      'amazon-order-id\tpurchase-date\torder-status\tsales-channel\torder-item-id\tsku\tquantity\tcurrency\titem-price',
-      `302-1\t${new Date(Date.now() - 86_400_000).toISOString()}\tShipped\tAmazon.de\t1\tE2E-SHIRT\t3\tEUR\t126.00`,
-      `302-2\t${new Date(Date.now() - 172_800_000).toISOString()}\tShipped\tAmazon.de\t2\tAMZ-BUNDLE\t1\tEUR\t59.00`,
+      'amazon-order-id\tpurchase-date\torder-status\tfulfillment-channel\tsales-channel\torder-item-id\tsku\tquantity\tcurrency\titem-price\titem-tax\tshipping-price',
+      `302-1\t${daysAgoIso(1)}\tShipped\tMerchant\tAmazon.de\t1\tE2E-SHIRT\t3\tEUR\t126.00\t\t4.90`,
+      `302-2\t${daysAgoIso(2)}\tShipped\tAmazon\tAmazon.de\t2\tAMZ-BUNDLE\t1\tEUR\t59.00\t\t0`,
+      `302-3\t${daysAgoIso(3)}\tShipped\tMerchant\tAmazon.fr\t3\tE2E-SHIRT\t1\tEUR\t44.00\t\t0`,
     ].join('\n'),
+  patchListing: async (_seller, sku, marketplaceId, body) => {
+    const offer = body.patches.find((p) => p.path === '/attributes/purchasable_offer');
+    const price = (
+      offer?.value as Array<{ our_price: Array<{ schedule: Array<{ value_with_tax: number }> }> }>
+    )?.[0]?.our_price[0]?.schedule[0]?.value_with_tax;
+    if (price !== undefined && price > 1000) {
+      return {
+        status: 'INVALID',
+        submissionId: 'e2e-invalid',
+        issues: [
+          {
+            code: '90220',
+            severity: 'ERROR',
+            message: 'The price is outside the allowed range for this product.',
+          },
+        ],
+      };
+    }
+    if (price !== undefined) e2eAmazonState.prices.set(`${marketplaceId}/${sku}`, price.toFixed(2));
+    return { status: 'ACCEPTED', submissionId: `e2e-${Date.now()}`, issues: [] };
+  },
+  putListing: async (_seller, sku, marketplaceId, body) => {
+    const attributes = body.attributes as {
+      purchasable_offer: Array<{
+        our_price: Array<{ schedule: Array<{ value_with_tax: number }> }>;
+      }>;
+    };
+    const price = attributes.purchasable_offer[0]?.our_price[0]?.schedule[0]?.value_with_tax ?? 0;
+    e2eAmazonState.offers.set(`${marketplaceId}/${sku}`, price.toFixed(2));
+    return { status: 'ACCEPTED', submissionId: `e2e-${Date.now()}`, issues: [] };
+  },
+  shippingTemplates: async (_seller, marketplaceId) => e2eTemplates[marketplaceId] ?? [],
+  feeEstimates: async (requests) =>
+    requests.map((r) => ({
+      marketplaceId: r.marketplaceId,
+      sku: r.sku,
+      ok: true,
+      total: {
+        currency: r.currency,
+        amount: (Number(r.price) * 0.15 + (r.amazonFulfilled ? 3.2 : 0)).toFixed(2),
+      },
+      fees: [
+        {
+          type: 'ReferralFee',
+          amount: { currency: r.currency, amount: (Number(r.price) * 0.15).toFixed(2) },
+        },
+      ],
+      error: null,
+    })),
+  listTransactions: async () => ({
+    nextToken: null,
+    transactions: [
+      ['302-1', 'E2E-SHIRT', 3, 'Shipment', '-18.90', '0', 1],
+      ['302-2', 'AMZ-BUNDLE', 1, 'Shipment', '-8.85', '-3.20', 2],
+      ['302-1', 'E2E-SHIRT', 1, 'Refund', '2.52', '0', 1],
+    ].map(([orderId, sku, quantity, type, commission, fba, days], i) => ({
+      transactionId: `e2e-tx-${i}`,
+      transactionType: type as string,
+      transactionStatus: 'RELEASED',
+      description: null,
+      postedDate: daysAgoIso((days as number) - 0.5),
+      marketplaceId: AMAZON_DE,
+      relatedIdentifiers: [{ name: 'ORDER_ID', value: orderId as string }],
+      totalAmount: null,
+      items: [
+        {
+          description: null,
+          sku: sku as string,
+          quantity: quantity as number,
+          totalAmount: null,
+          breakdowns: [
+            {
+              type: 'Sales',
+              amount: null,
+              breakdowns: [
+                {
+                  type: 'Principal',
+                  amount: { currency: 'EUR', amount: type === 'Refund' ? '-42.00' : '126.00' },
+                  breakdowns: [],
+                },
+              ],
+            },
+            {
+              type: 'Expenses',
+              amount: null,
+              breakdowns: [
+                {
+                  type: 'Commission',
+                  amount: { currency: 'EUR', amount: commission as string },
+                  breakdowns: [],
+                },
+                {
+                  type: 'FBAPerUnitFulfillmentFee',
+                  amount: { currency: 'EUR', amount: fba as string },
+                  breakdowns: [],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      breakdowns: [],
+    })),
+  }),
 };
 const amazon: AmazonConfig = {
   cipher: await TokenCipher.fromBase64('a1', Buffer.alloc(32, 9).toString('base64')),
@@ -200,6 +366,11 @@ const amazon: AmazonConfig = {
       createReport: authed(e2eSeller.createReport),
       getReport: authed(e2eSeller.getReport),
       getReportDocument: authed(e2eSeller.getReportDocument),
+      patchListing: authed(e2eSeller.patchListing),
+      putListing: authed(e2eSeller.putListing),
+      shippingTemplates: authed(e2eSeller.shippingTemplates),
+      feeEstimates: authed(e2eSeller.feeEstimates),
+      listTransactions: authed(e2eSeller.listTransactions),
     };
   },
 };
@@ -230,6 +401,14 @@ const app = createApp({
           for (let i = 0; i < 10; i++) {
             const delay = await runChannelRefresh(deps, m.shopId, 'amazon', refresh.connectionId!);
             if (delay === null) break;
+          }
+        }
+        if (m.topic === AMAZON_LISTING_TOPIC) {
+          const p = m.payload as { connectionId: string; changeIds: string[] };
+          const deps = { db, audit, logger, amazon };
+          for (let i = 0; i < 5; i++) {
+            if ((await applyListingChanges(deps, m.shopId, p.connectionId, p.changeIds)) === null)
+              break;
           }
         }
         await handleWebhookOutbox(webhookDeps, m);

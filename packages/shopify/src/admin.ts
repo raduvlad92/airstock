@@ -101,6 +101,12 @@ export interface ChannelOrder {
   createdAt: string;
   updatedAt: string;
   cancelledAt: string | null;
+  /** Prices include tax (EU stores, mostly). */
+  taxesIncluded?: boolean;
+  /** As Shopify shows it: UNFULFILLED, FULFILLED, PARTIALLY_FULFILLED, ... */
+  fulfillmentStatus?: string | null;
+  /** Shopify Payments fees of the order's successful transactions (ADR 0040). */
+  fees?: Array<{ id: string; type: string; amount: string; currency: string; createdAt: string }>;
   lines: Array<{
     lineId: string;
     variantId: string | null;
@@ -111,6 +117,8 @@ export interface ChannelOrder {
     /** Per unit, after line and order discounts, in the store's currency. */
     unitPrice: string | null;
     currency: string | null;
+    /** Tax on the line's original quantity, in the store's currency. */
+    tax?: string | null;
   }>;
 }
 
@@ -399,15 +407,21 @@ const QUERIES = {
       pageInfo { hasNextPage endCursor }
     }
   }`,
-  // About 800 cost points a page: an order with more than 25 lines counts its first 25.
+  // About 700 cost points a page: an order with more than 25 lines counts its first 25. Fees are
+  // on Shopify Payments transactions only (ADR 0040).
   channelOrders: `query($query: String!, $after: String) {
-    orders(first: 10, sortKey: UPDATED_AT, query: $query, after: $after) {
+    orders(first: 5, sortKey: UPDATED_AT, query: $query, after: $after) {
       nodes {
-        id createdAt updatedAt cancelledAt
+        id createdAt updatedAt cancelledAt taxesIncluded displayFulfillmentStatus
+        transactions(first: 5) {
+          id kind status
+          fees { id type createdAt amount { amount currencyCode } }
+        }
         lineItems(first: 25) {
           nodes {
             id sku quantity currentQuantity variant { id }
             discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount currencyCode } }
+            taxLines(first: 3) { priceSet { shopMoney { amount } } }
           }
         }
       }
@@ -1242,6 +1256,19 @@ export function httpShopifyAdmin(
             createdAt: string;
             updatedAt: string;
             cancelledAt: string | null;
+            taxesIncluded?: boolean;
+            displayFulfillmentStatus?: string | null;
+            transactions?: Array<{
+              id: string;
+              kind: string;
+              status: string;
+              fees?: Array<{
+                id: string;
+                type: string;
+                createdAt: string;
+                amount: { amount: string; currencyCode: string };
+              }>;
+            }>;
             lineItems: {
               nodes: Array<{
                 id: string;
@@ -1252,6 +1279,7 @@ export function httpShopifyAdmin(
                 discountedUnitPriceAfterAllDiscountsSet: {
                   shopMoney: { amount: string; currencyCode: string };
                 } | null;
+                taxLines?: Array<{ priceSet: { shopMoney: { amount: string } } | null }>;
               }>;
             };
           }>;
@@ -1264,15 +1292,34 @@ export function httpShopifyAdmin(
           createdAt: o.createdAt,
           updatedAt: o.updatedAt,
           cancelledAt: o.cancelledAt,
-          lines: o.lineItems.nodes.map((l) => ({
-            lineId: numeric(l.id),
-            variantId: l.variant ? numeric(l.variant.id) : null,
-            sku: l.sku?.trim() ? l.sku : null,
-            quantity: l.quantity,
-            currentQuantity: l.currentQuantity,
-            unitPrice: l.discountedUnitPriceAfterAllDiscountsSet?.shopMoney.amount ?? null,
-            currency: l.discountedUnitPriceAfterAllDiscountsSet?.shopMoney.currencyCode ?? null,
-          })),
+          taxesIncluded: o.taxesIncluded ?? false,
+          fulfillmentStatus: o.displayFulfillmentStatus ?? null,
+          fees: (o.transactions ?? [])
+            .filter((t) => t.status === 'SUCCESS')
+            .flatMap((t) =>
+              (t.fees ?? []).map((f) => ({
+                id: numeric(f.id),
+                type: f.type,
+                amount: f.amount.amount,
+                currency: f.amount.currencyCode,
+                createdAt: f.createdAt,
+              })),
+            ),
+          lines: o.lineItems.nodes.map((l) => {
+            const taxes = (l.taxLines ?? [])
+              .map((t) => Number(t.priceSet?.shopMoney.amount))
+              .filter((n) => Number.isFinite(n));
+            return {
+              lineId: numeric(l.id),
+              variantId: l.variant ? numeric(l.variant.id) : null,
+              sku: l.sku?.trim() ? l.sku : null,
+              quantity: l.quantity,
+              currentQuantity: l.currentQuantity,
+              unitPrice: l.discountedUnitPriceAfterAllDiscountsSet?.shopMoney.amount ?? null,
+              currency: l.discountedUnitPriceAfterAllDiscountsSet?.shopMoney.currencyCode ?? null,
+              tax: taxes.length ? taxes.reduce((a, b) => a + b, 0).toFixed(4) : null,
+            };
+          }),
         })),
         next: data.orders.pageInfo.hasNextPage ? data.orders.pageInfo.endCursor : null,
       };

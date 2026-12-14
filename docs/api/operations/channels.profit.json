@@ -1,0 +1,531 @@
+{
+  "/api/v1/shops/{shopId}/channels/profit": {
+    "get": {
+      "operationId": "channels.profit",
+      "summary": "Revenue, channel fees, VAT, cost, and profit per product and sales channel",
+      "description": "Use this when someone asks what a product or a sales channel earned: revenue, Amazon or Shopify fees, refunds, VAT, the cost of the units, and the profit and margin, in the shop’s currency, for a period. Returns totals, one entry per storefront (a Shopify store, an Amazon marketplace), and a page of the products that sold. Fees an Amazon order has not posted yet come from Amazon’s fee estimate (feesEstimated). Amounts in other currencies are converted at the European Central Bank rate of their day. Needs costs.read.",
+      "x-permission": "costs.read",
+      "x-connection-scope": "catalog:read",
+      "x-audit-action": "channels.profit.read",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "days",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        {
+          "name": "storefront",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "description": "A storefront key: only its numbers.",
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "description": "Product name or SKU contains.",
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": "profit",
+            "type": "string",
+            "enum": [
+              "profit",
+              "revenue",
+              "units",
+              "margin",
+              "name"
+            ]
+          }
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        {
+          "name": "offset",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "description": "The shop’s currency: every amount is in it."
+                  },
+                  "totals": {
+                    "type": "object",
+                    "properties": {
+                      "units": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "revenue": {
+                        "type": "string",
+                        "description": "What buyers paid for items and shipping, tax included."
+                      },
+                      "refunds": {
+                        "type": "string",
+                        "description": "Given back to buyers (negative)."
+                      },
+                      "vat": {
+                        "type": "string",
+                        "description": "VAT in what buyers paid, less the VAT of refunds."
+                      },
+                      "fees": {
+                        "type": "string",
+                        "description": "Fees the channel charged, as posted (negative)."
+                      },
+                      "feesEstimated": {
+                        "type": "string",
+                        "description": "Fees of orders the channel has not posted yet, from its estimate (negative)."
+                      },
+                      "reimbursements": {
+                        "type": "string",
+                        "description": "Paid back by the channel for lost or damaged stock."
+                      },
+                      "otherCosts": {
+                        "type": "string",
+                        "description": "Advertising and other channel costs (negative)."
+                      },
+                      "cost": {
+                        "type": "string",
+                        "description": "Cost of the units sold, at their moving average cost."
+                      },
+                      "profit": {
+                        "type": "string",
+                        "description": "Exact decimal as a string."
+                      },
+                      "margin": {
+                        "description": "Profit as a share of revenue after VAT and refunds.",
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "unitsWithoutCost": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "description": "Units sold whose variant has no cost; profit leaves their cost out."
+                      },
+                      "unconverted": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "description": "Amounts left out because no exchange rate was known for their currency."
+                      }
+                    },
+                    "required": [
+                      "units",
+                      "revenue",
+                      "refunds",
+                      "vat",
+                      "fees",
+                      "feesEstimated",
+                      "reimbursements",
+                      "otherCosts",
+                      "cost",
+                      "profit",
+                      "margin",
+                      "unitsWithoutCost",
+                      "unconverted"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "storefronts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "units": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "revenue": {
+                          "type": "string",
+                          "description": "What buyers paid for items and shipping, tax included."
+                        },
+                        "refunds": {
+                          "type": "string",
+                          "description": "Given back to buyers (negative)."
+                        },
+                        "vat": {
+                          "type": "string",
+                          "description": "VAT in what buyers paid, less the VAT of refunds."
+                        },
+                        "fees": {
+                          "type": "string",
+                          "description": "Fees the channel charged, as posted (negative)."
+                        },
+                        "feesEstimated": {
+                          "type": "string",
+                          "description": "Fees of orders the channel has not posted yet, from its estimate (negative)."
+                        },
+                        "reimbursements": {
+                          "type": "string",
+                          "description": "Paid back by the channel for lost or damaged stock."
+                        },
+                        "otherCosts": {
+                          "type": "string",
+                          "description": "Advertising and other channel costs (negative)."
+                        },
+                        "cost": {
+                          "type": "string",
+                          "description": "Cost of the units sold, at their moving average cost."
+                        },
+                        "profit": {
+                          "type": "string",
+                          "description": "Exact decimal as a string."
+                        },
+                        "margin": {
+                          "description": "Profit as a share of revenue after VAT and refunds.",
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "unitsWithoutCost": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Units sold whose variant has no cost; profit leaves their cost out."
+                        },
+                        "unconverted": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Amounts left out because no exchange rate was known for their currency."
+                        },
+                        "key": {
+                          "type": "string",
+                          "description": "connectionId:marketplaceId (empty marketplace for Shopify)."
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "shopify",
+                            "amazon"
+                          ]
+                        },
+                        "connectionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "marketplaceId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "vatRate": {
+                          "type": "number",
+                          "description": "The VAT rate taken out where the channel does not say the tax."
+                        },
+                        "vatRateIsDefault": {
+                          "type": "boolean",
+                          "description": "The marketplace country’s standard rate (not set)."
+                        }
+                      },
+                      "required": [
+                        "units",
+                        "revenue",
+                        "refunds",
+                        "vat",
+                        "fees",
+                        "feesEstimated",
+                        "reimbursements",
+                        "otherCosts",
+                        "cost",
+                        "profit",
+                        "margin",
+                        "unitsWithoutCost",
+                        "unconverted",
+                        "key",
+                        "channel",
+                        "connectionId",
+                        "marketplaceId",
+                        "name",
+                        "vatRate",
+                        "vatRateIsDefault"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Products that sold in the period (matching the search)."
+                  },
+                  "products": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "units": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "revenue": {
+                          "type": "string",
+                          "description": "What buyers paid for items and shipping, tax included."
+                        },
+                        "refunds": {
+                          "type": "string",
+                          "description": "Given back to buyers (negative)."
+                        },
+                        "vat": {
+                          "type": "string",
+                          "description": "VAT in what buyers paid, less the VAT of refunds."
+                        },
+                        "fees": {
+                          "type": "string",
+                          "description": "Fees the channel charged, as posted (negative)."
+                        },
+                        "feesEstimated": {
+                          "type": "string",
+                          "description": "Fees of orders the channel has not posted yet, from its estimate (negative)."
+                        },
+                        "reimbursements": {
+                          "type": "string",
+                          "description": "Paid back by the channel for lost or damaged stock."
+                        },
+                        "otherCosts": {
+                          "type": "string",
+                          "description": "Advertising and other channel costs (negative)."
+                        },
+                        "cost": {
+                          "type": "string",
+                          "description": "Cost of the units sold, at their moving average cost."
+                        },
+                        "profit": {
+                          "type": "string",
+                          "description": "Exact decimal as a string."
+                        },
+                        "margin": {
+                          "description": "Profit as a share of revenue after VAT and refunds.",
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "unitsWithoutCost": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Units sold whose variant has no cost; profit leaves their cost out."
+                        },
+                        "unconverted": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Amounts left out because no exchange rate was known for their currency."
+                        },
+                        "productId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "sku": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "thumbnail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "units",
+                        "revenue",
+                        "refunds",
+                        "vat",
+                        "fees",
+                        "feesEstimated",
+                        "reimbursements",
+                        "otherCosts",
+                        "cost",
+                        "profit",
+                        "margin",
+                        "unitsWithoutCost",
+                        "unconverted",
+                        "productId",
+                        "name",
+                        "sku",
+                        "thumbnail"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "unmatched": {
+                    "type": "object",
+                    "properties": {
+                      "units": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "revenue": {
+                        "type": "string",
+                        "description": "What buyers paid for items and shipping, tax included."
+                      },
+                      "refunds": {
+                        "type": "string",
+                        "description": "Given back to buyers (negative)."
+                      },
+                      "vat": {
+                        "type": "string",
+                        "description": "VAT in what buyers paid, less the VAT of refunds."
+                      },
+                      "fees": {
+                        "type": "string",
+                        "description": "Fees the channel charged, as posted (negative)."
+                      },
+                      "feesEstimated": {
+                        "type": "string",
+                        "description": "Fees of orders the channel has not posted yet, from its estimate (negative)."
+                      },
+                      "reimbursements": {
+                        "type": "string",
+                        "description": "Paid back by the channel for lost or damaged stock."
+                      },
+                      "otherCosts": {
+                        "type": "string",
+                        "description": "Advertising and other channel costs (negative)."
+                      },
+                      "cost": {
+                        "type": "string",
+                        "description": "Cost of the units sold, at their moving average cost."
+                      },
+                      "profit": {
+                        "type": "string",
+                        "description": "Exact decimal as a string."
+                      },
+                      "margin": {
+                        "description": "Profit as a share of revenue after VAT and refunds.",
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "unitsWithoutCost": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "description": "Units sold whose variant has no cost; profit leaves their cost out."
+                      },
+                      "unconverted": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "description": "Amounts left out because no exchange rate was known for their currency."
+                      }
+                    },
+                    "required": [
+                      "units",
+                      "revenue",
+                      "refunds",
+                      "vat",
+                      "fees",
+                      "feesEstimated",
+                      "reimbursements",
+                      "otherCosts",
+                      "cost",
+                      "profit",
+                      "margin",
+                      "unitsWithoutCost",
+                      "unconverted"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Sales and fees of listings that match no Airstock product."
+                  }
+                },
+                "required": [
+                  "days",
+                  "from",
+                  "currency",
+                  "totals",
+                  "storefronts",
+                  "total",
+                  "products",
+                  "unmatched"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

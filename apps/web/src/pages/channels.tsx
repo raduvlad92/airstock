@@ -1,7 +1,7 @@
 import type { ops } from '@airstock/core';
 import { AMAZON_MARKETPLACES, type AmazonMarketplace } from '@airstock/core/marketplaces';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, command, type Out } from '../api.ts';
 import {
@@ -13,13 +13,26 @@ import {
   Loading,
   Notice,
   PageHeader,
+  Tabs,
 } from '../components/ui.tsx';
 import { can, useAppInfo, useShopContext } from '../context.tsx';
 import { useMutation } from '../mutation.ts';
+import { ChannelProductPanel, OrdersView, ProfitView } from './channel-profit.tsx';
+import {
+  ago,
+  ChannelMark,
+  money,
+  priceRange,
+  RUNNING,
+  STATUS,
+  type StorefrontOption,
+  salesText,
+} from './channels-shared.tsx';
 
-// Sales channels (ADR 0039): for every product, whether each connected storefront (a Shopify
-// store, an Amazon marketplace) lists it and buyers can order it, at which price, and what it
-// sold. Connecting a channel is one step from here.
+// Sales channels (ADR 0039, ADR 0040): for every product, whether each connected storefront (a
+// Shopify store, an Amazon marketplace) lists it and buyers can order it, at which price, and
+// what it sold; the profit after channel fees, VAT, and cost; the orders; and, per product, its
+// Amazon listings in every marketplace to change. Connecting a channel is one step from here.
 
 type Overview = Out<typeof ops.getChannelsOverview>;
 type Storefront = Overview['storefronts'][number];
@@ -29,53 +42,8 @@ type AmazonConnections = Out<typeof ops.listAmazonConnections>;
 
 const PERIODS = [7, 30, 60, 90] as const;
 const STALE_MS = 15 * 60 * 1000;
-const RUNNING = new Set(['queued', 'running', 'waiting']);
 
-// Helpers ---------------------------------------------------------------------------------------
-
-function money(amount: string | number | null, currency: string | null): string {
-  if (amount === null || amount === undefined) return '—';
-  const value = Number(amount);
-  if (!currency) return value.toFixed(2);
-  try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value);
-  } catch {
-    return `${value.toFixed(2)} ${currency}`;
-  }
-}
-
-function priceRange(cell: Pick<Cell, 'priceMin' | 'priceMax' | 'currency'>): string {
-  if (cell.priceMin === null) return '—';
-  if (cell.priceMax === null || cell.priceMin === cell.priceMax) {
-    return money(cell.priceMin, cell.currency);
-  }
-  return `${money(cell.priceMin, cell.currency)}–${money(cell.priceMax, cell.currency)}`;
-}
-
-function salesText(sales: Array<{ currency: string; amount: string }>): string {
-  return sales.map((s) => money(s.amount, s.currency)).join(' + ');
-}
-
-function ago(value: string | null): string {
-  if (!value) return 'never';
-  const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' });
-}
-
-const STATUS: Record<Cell['status'], { label: string; tone: string; hint: string }> = {
-  active: { label: 'On sale', tone: 'ok', hint: 'Buyers can order it.' },
-  inactive: {
-    label: 'Not buyable',
-    tone: 'warn',
-    hint: 'Listed, but buyers cannot order it (Shopify: not on the online store; Amazon: inactive).',
-  },
-  draft: { label: 'Draft', tone: 'muted', hint: 'A draft in Shopify.' },
-  archived: { label: 'Archived', tone: 'muted', hint: 'Archived in Shopify.' },
-};
+type Tab = 'listings' | 'profit' | 'orders';
 
 /** The Amazon marketplace to offer first: the shop's country, else Amazon.de. */
 const TIMEZONE_COUNTRY: Record<string, string> = {
@@ -122,6 +90,22 @@ export function ChannelsPage() {
   const [sort, setSort] = useState<'units' | 'name'>('units');
   const [limit, setLimit] = useState(100);
   const [debounced, setDebounced] = useState('');
+  const navigate = useNavigate();
+  const tab: Tab = search.tab ?? 'listings';
+  const go = (patch: { tab?: Tab; product?: string }, replace = false) =>
+    void navigate({
+      to: '/shops/$shopId/channels',
+      params: { shopId },
+      search: (s) => {
+        const next = { ...s, ...patch };
+        return {
+          ...(next.tab && next.tab !== 'listings' ? { tab: next.tab } : {}),
+          ...(next.product ? { product: next.product } : {}),
+        };
+      },
+      replace,
+    });
+  const openProduct = (productId: string) => go({ product: productId });
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query.trim()), 250);
     return () => clearTimeout(t);
@@ -165,6 +149,21 @@ export function ChannelsPage() {
   const amazon = data?.storefronts.filter((s) => s.channel === 'amazon') ?? [];
   const reading = data?.storefronts.some((s) => s.refresh && RUNNING.has(s.refresh.status));
   const manage = can(context.data, 'connections.manage');
+  const costs = can(context.data, 'costs.read');
+  const fronts: StorefrontOption[] = useMemo(() => {
+    const list = data?.storefronts ?? [];
+    const stores = list.filter((s) => s.channel === 'shopify').length;
+    return list.map((s) => ({
+      key: s.key,
+      channel: s.channel,
+      label: storefrontLabel(s, stores),
+    }));
+  }, [data]);
+  const tabs: Array<{ id: Tab; label: string }> = [
+    { id: 'listings', label: 'Listings' },
+    ...(costs ? [{ id: 'profit' as const, label: 'Profit' }] : []),
+    { id: 'orders', label: 'Orders' },
+  ];
 
   return (
     <>
@@ -236,8 +235,12 @@ export function ChannelsPage() {
             ) : null}
           </div>
           {data.storefronts.length > 0 ? (
+            <div className="channel-tabs">
+              <Tabs tabs={tabs} value={tab} onChange={(t) => go({ tab: t }, true)} />
+            </div>
+          ) : null}
+          {data.storefronts.length > 0 && tab === 'listings' ? (
             <ProductsTable
-              shopId={shopId}
               data={data}
               query={query}
               setQuery={setQuery}
@@ -247,27 +250,53 @@ export function ChannelsPage() {
               setSort={setSort}
               more={() => setLimit((l) => Math.min(500, l + 100))}
               loading={overview.isFetching}
+              openProduct={openProduct}
             />
           ) : null}
-          {data.unmatched.length > 0 ? <UnmatchedListings data={data} /> : null}
+          {data.storefronts.length > 0 && tab === 'profit' && costs ? (
+            <ProfitView
+              shopId={shopId}
+              days={days}
+              fronts={fronts}
+              manage={manage}
+              openProduct={openProduct}
+            />
+          ) : null}
+          {data.storefronts.length > 0 && tab === 'orders' ? (
+            <Card>
+              <OrdersView shopId={shopId} days={days} fronts={fronts} openProduct={openProduct} />
+            </Card>
+          ) : null}
+          {data.unmatched.length > 0 && tab === 'listings' ? (
+            <UnmatchedListings data={data} />
+          ) : null}
           {amazon.length > 0 || shopify.length > 0 ? (
             <Connections shopId={shopId} allowed={manage} timezone={context.data?.shop.timezone} />
           ) : null}
         </>
       ) : null}
+      {search.product ? (
+        <ChannelProductPanel
+          key={search.product}
+          shopId={shopId}
+          productId={search.product}
+          days={days}
+          fronts={fronts}
+          canEdit={can(context.data, 'catalog.write')}
+          onClose={() => go({ product: undefined }, true)}
+        />
+      ) : null}
     </>
   );
 }
 
-// Storefront tiles ------------------------------------------------------------------------------
-
-function ChannelMark({ channel }: { channel: 'shopify' | 'amazon' }) {
-  return (
-    <span className={`channel-mark ${channel}`} aria-hidden="true">
-      {channel === 'shopify' ? 'S' : 'a'}
-    </span>
-  );
+/** One Shopify store is "Shopify"; several are told apart by their store handle. */
+function storefrontLabel(s: Storefront, shopifyStores: number): string {
+  if (s.channel !== 'shopify') return s.name;
+  return shopifyStores > 1 ? `Shopify ${s.name.replace(/\.myshopify\.com$/, '')}` : 'Shopify';
 }
+
+// Storefront tiles ------------------------------------------------------------------------------
 
 function StorefrontTile({
   storefront: s,
@@ -326,6 +355,9 @@ function StorefrontTile({
           </dl>
         </>
       )}
+      {s.refresh?.warning && status !== 'failed' ? (
+        <p className="fine channel-warning">{s.refresh.warning}</p>
+      ) : null}
       <p className={`fine channel-updated${status === 'failed' ? ' failed' : ''}`}>
         {status === 'failed'
           ? (s.refresh?.lastError ?? 'The last read failed.')
@@ -487,8 +519,8 @@ function ConnectAmazon({ shopId, timezone }: { shopId: string; timezone: string 
             Connect Amazon
           </button>
           <p className="fine">
-            Seller Central asks you to approve read access, then you come back here. Other
-            marketplaces of the same account are added too.{' '}
+            Seller Central asks you to approve access, then you come back here. Other marketplaces
+            of the same account are added too.{' '}
             <button type="button" className="link-button" onClick={() => setOwn(true)}>
               Use my own developer app
             </button>
@@ -504,8 +536,9 @@ function ConnectAmazon({ shopId, timezone }: { shopId: string; timezone: string 
         >
           <p className="fine">
             In Seller Central, open Apps and Services → Develop Apps, add an app with the Product
-            Listing and Inventory and Order Tracking roles, then choose Authorize app and paste the
-            values here.
+            Listing, Pricing, Inventory and Order Tracking, and Finance and Accounting roles, then
+            choose Authorize app and paste the values here. One connection covers every EU
+            marketplace of the account.
           </p>
           <Field label="Seller ID (Merchant Token)">
             <input value={form.sellerId} onChange={set('sellerId')} required maxLength={40} />
@@ -594,7 +627,6 @@ function StorefrontCell({ cell }: { cell: Cell | undefined }) {
 }
 
 function ProductsTable({
-  shopId,
   data,
   query,
   setQuery,
@@ -604,8 +636,8 @@ function ProductsTable({
   setSort,
   more,
   loading,
+  openProduct,
 }: {
-  shopId: string;
   data: Overview;
   query: string;
   setQuery: (v: string) => void;
@@ -615,16 +647,11 @@ function ProductsTable({
   setSort: (v: 'units' | 'name') => void;
   more: () => void;
   loading: boolean;
+  openProduct: (productId: string) => void;
 }) {
   const fronts = data.storefronts;
-  // One Shopify store is "Shopify"; several are told apart by their store handle.
   const shopifyStores = fronts.filter((s) => s.channel === 'shopify').length;
-  const label = (s: Storefront) =>
-    s.channel !== 'shopify'
-      ? s.name
-      : shopifyStores > 1
-        ? `Shopify ${s.name.replace(/\.myshopify\.com$/, '')}`
-        : 'Shopify';
+  const label = (s: Storefront) => storefrontLabel(s, shopifyStores);
   const thumbnails = data.products.some((p) => p.thumbnail);
   return (
     <Card>
@@ -697,13 +724,13 @@ function ProductsTable({
                           <span className="channel-thumb" aria-hidden="true" />
                         ) : null}
                         <span>
-                          <Link
-                            to="/shops/$shopId/products"
-                            params={{ shopId }}
-                            search={{ item: p.productId }}
+                          <button
+                            type="button"
+                            className="link-button product-open"
+                            onClick={() => openProduct(p.productId)}
                           >
                             {p.name}
-                          </Link>
+                          </button>
                           <span className="fine">
                             {p.sku ?? ''}
                             {p.variants > 1 ? ` · ${p.variants} variants` : ''}

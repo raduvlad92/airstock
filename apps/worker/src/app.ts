@@ -1,3 +1,4 @@
+import type { AmazonConfig } from '@airstock/amazon';
 import {
   AppError,
   type AuditSink,
@@ -14,6 +15,7 @@ import type { Database, DatabaseHooks } from '@airstock/db';
 import type { FontLoader } from '@airstock/pdf';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { mountAmazon } from './amazon.ts';
 import { mountFileRoutes } from './files.ts';
 import { type McpAuthConfig, mountMcp } from './mcp.ts';
 import { isUploadRequest, type MediaConfig, mountMedia } from './media.ts';
@@ -33,6 +35,8 @@ export interface AppDeps {
   web: WebConfig | null;
   /** Shopify install, webhooks, and mapping; off until the app credentials are set. */
   shopify?: ShopifyAppConfig | null;
+  /** Amazon seller accounts (ADR 0039); off until the token key is set. */
+  amazon?: AmazonConfig | null;
   /** The jobs queue, for work a request commits and hands off (a Shopify order, say). */
   jobs?: { send(message: JobMessage, delaySeconds?: number): Promise<void> };
   /**
@@ -220,6 +224,7 @@ export function createApp(deps: AppDeps) {
   mountMcp(app, deps, limits);
   mountWeb(app, deps);
   mountShopify(app, deps);
+  mountAmazon(app, deps);
   mountScanTest(app, deps);
 
   app.notFound((c) => problem(errors.notFound('Route'), c.get('requestId') ?? uuidv7()));

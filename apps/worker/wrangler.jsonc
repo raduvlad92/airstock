@@ -96,6 +96,9 @@
     // Shopify app "Airstock Staging" (plan M6). The token key itself is a secret.
     "SHOPIFY_CLIENT_ID": "5023573bb7a0db1c57597424be17feff",
     "SHOPIFY_TOKEN_KEY_ID": "k1",
+    // Amazon sales channels (ADR 0039). AMAZON_TOKEN_KEY is a secret; Airstock's own SP-API app
+    // (AMAZON_APP_ID, AMAZON_LWA_CLIENT_ID, secret AMAZON_LWA_CLIENT_SECRET) is optional.
+    "AMAZON_TOKEN_KEY_ID": "a1",
     // Transactional email (ADR 0009). The owner asked for mail.airstock.deletecookies.dev; until
     // the Resend team has a free domain slot, staging sends from the verified tracker subdomain.
     "EMAIL_FROM": "Airstock staging <airstock@mail.tracker.deletecookies.dev>",

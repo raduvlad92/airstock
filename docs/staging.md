@@ -81,6 +81,8 @@ Values are never committed. Names only:
 | Worker secret | `SESSION_SECRET` | Seals the session cookie |
 | Worker secret | `MEDIA_SIGNING_KEY` | 32 random bytes (Base64) that sign short-lived media links (ADR 0015). Until it is set, media uploads answer 503 and media links are null |
 | Worker secret | `WEBHOOK_SECRET_KEY` | 32 random bytes (Base64) that encrypt stored webhook signing secrets (ADR 0023); key ID `w1` unless `WEBHOOK_SECRET_KEY_ID` says otherwise. Until it is set, creating a webhook answers 503 |
+| Worker secret | `AMAZON_TOKEN_KEY` | 32 random bytes (Base64) that encrypt stored Amazon refresh tokens and sellers' own app secrets (ADR 0039); key ID `a1` in `AMAZON_TOKEN_KEY_ID`. Until it is set, the Channels page says Amazon is not available |
+| Worker secret | `AMAZON_LWA_CLIENT_SECRET` | Optional: Airstock's own SP-API app, with the variables `AMAZON_APP_ID` and `AMAZON_LWA_CLIENT_ID` (`AMAZON_APP_BETA=1` while the app is a draft). Without them, sellers connect with their own private app |
 | Hyperdrive origin | `airstock_app` password | Set with `alter role` and stored only in the Hyperdrive config |
 
 To rotate a Worker secret: `pnpm --filter @airstock/worker exec wrangler secret put NAME`. To

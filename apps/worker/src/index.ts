@@ -6,6 +6,8 @@ import {
   announceStockChanged,
   attemptWebhookDelivery,
   auditEvent,
+  CHANNEL_REFRESH_TOPIC,
+  type Channel,
   drainOutbox,
   ensureAuditPartitions,
   handleWebhookOutbox,
@@ -16,6 +18,7 @@ import {
   notifyAlertOpened,
   ONBOARDING_RUN_TOPIC,
   type OutboxMessage,
+  queueDueRefreshes,
   REPORT_EXPORT_TOPIC,
   reconcileStock,
   recoverWebhookDeliveries,
@@ -57,8 +60,10 @@ import {
   type SyncDeps,
   TokenCipher,
 } from '@airstock/shopify';
+import { amazonConfigFromEnv } from './amazon.ts';
 import { createApp } from './app.ts';
 import { packAuditEvents, unpackAuditMessages } from './audit-queue.ts';
+import { runChannelRefresh } from './channels.ts';
 import { resendSender } from './email.ts';
 import type { Env } from './env.ts';
 import { mcpConfigFromEnv } from './mcp.ts';
@@ -272,6 +277,7 @@ export default {
       mcp: mcpConfigFromEnv(env),
       web: webConfigFromEnv(env),
       shopify: await shopifyConfigFromEnv(env),
+      amazon: await amazonConfigFromEnv(env),
       jobs: {
         async send(message: JobMessage, delaySeconds?: number) {
           await env.JOBS_QUEUE.send(message, {
@@ -422,6 +428,22 @@ export default {
               shopId: r.shop_id,
               topic: ONBOARDING_RUN_TOPIC,
               payload: { onboardingId: r.id },
+              createdAt: new Date().toISOString(),
+            },
+            contentType: 'json' as const,
+          })),
+        );
+      }
+      // Sales channel numbers older than a few hours, and refreshes whose run stopped (ADR 0039).
+      const refreshes = await queueDueRefreshes(db);
+      if (refreshes.length > 0) {
+        await env.JOBS_QUEUE.sendBatch(
+          refreshes.map((r) => ({
+            body: {
+              id: crypto.randomUUID(),
+              shopId: r.shopId,
+              topic: CHANNEL_REFRESH_TOPIC,
+              payload: { channel: r.channel, connectionId: r.connectionId },
               createdAt: new Date().toISOString(),
             },
             contentType: 'json' as const,
@@ -822,6 +844,29 @@ async function runJobsMessage(
         await env.JOBS_QUEUE.send(
           { ...body, id: crypto.randomUUID() },
           { contentType: 'json', delaySeconds: step.delaySeconds },
+        );
+      }
+      return null;
+    }
+    if (body.topic === CHANNEL_REFRESH_TOPIC) {
+      // One step of a sales channel refresh (ADR 0039); it says when to run the next one.
+      const p = body.payload as { channel: Channel; connectionId: string };
+      const amazon = await amazonConfigFromEnv(env);
+      const delay = await runChannelRefresh(
+        {
+          db,
+          logger,
+          shopify: deps,
+          amazon: amazon ? { db, audit: queueSink(env), logger, amazon } : null,
+        },
+        body.shopId,
+        p.channel,
+        p.connectionId,
+      );
+      if (delay !== null) {
+        await env.JOBS_QUEUE.send(
+          { ...body, id: crypto.randomUUID() },
+          { contentType: 'json', delaySeconds: delay },
         );
       }
       return null;

@@ -6,9 +6,11 @@ import { api, type Out } from './api.ts';
 export interface AppInfo {
   email: string;
   mcpUrl: string;
+  /** How Amazon connects: Airstock's app, a seller's own app, or not at all (ADR 0039). */
+  amazon?: 'app' | 'own' | 'off';
 }
 
-const AppInfoContext = createContext<AppInfo>({ email: '', mcpUrl: '' });
+const AppInfoContext = createContext<AppInfo>({ email: '', mcpUrl: '', amazon: 'off' });
 
 export function AppInfoProvider({ info, children }: { info: AppInfo; children: ReactNode }) {
   return <AppInfoContext.Provider value={info}>{children}</AppInfoContext.Provider>;

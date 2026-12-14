@@ -13,6 +13,7 @@ import {
   viewInvitation,
 } from '@airstock/core';
 import type { Context, Hono } from 'hono';
+import { amazonMode } from './amazon.ts';
 import { type AppDeps, type AppEnv, problem } from './app.ts';
 import {
   APP_ASSETS,
@@ -347,7 +348,11 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
       const back = safeReturnTo(`${url.pathname}${url.search}`);
       return redirect(`/auth/login?return_to=${encodeURIComponent(back)}`, [], 302);
     }
-    return appShellPage({ email: session.email, mcpUrl: new URL('/mcp', config.publicUrl).href });
+    return appShellPage({
+      email: session.email,
+      mcpUrl: new URL('/mcp', config.publicUrl).href,
+      amazon: amazonMode(deps.amazon),
+    });
   };
   app.get(`${APP_ASSETS}/*`, (c) => problem(errors.notFound('File'), c.get('requestId')));
   app.get('/app', shell);

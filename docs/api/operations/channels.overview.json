@@ -1,0 +1,527 @@
+{
+  "/api/v1/shops/{shopId}/channels": {
+    "get": {
+      "operationId": "channels.overview",
+      "summary": "Products on each sales channel: listed or not, price, and sales",
+      "description": "Use this when someone asks which products are on Shopify or Amazon, how many are published, at which price, or what sold there. Returns one entry per connected storefront (a Shopify store, or an Amazon marketplace) with how many active products are listed and buyable there and the units and sales of the period, then a page of products with, per storefront, the listing status (active = buyers can order it), price range, and units and sales. A storefront missing from a product means it is not listed there. Numbers are as last read from the channel (refresh.finishedAt).",
+      "x-permission": "catalog.read",
+      "x-connection-scope": "catalog:read",
+      "x-audit-action": "channels.overview.read",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "days",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 30,
+            "description": "The sales period.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "description": "Product name or SKU contains.",
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "notListedOn",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "description": "A storefront key: only products buyers cannot order there.",
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": "units",
+            "type": "string",
+            "enum": [
+              "name",
+              "units"
+            ]
+          }
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        {
+          "name": "offset",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "catalogProducts": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Active products in the catalog."
+                  },
+                  "storefronts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "connectionId:marketplaceId (empty marketplace for Shopify)."
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "shopify",
+                            "amazon"
+                          ]
+                        },
+                        "connectionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "marketplaceId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "Shopify: the store address. Amazon: the marketplace, as Amazon.de."
+                        },
+                        "refresh": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "queued",
+                                    "running",
+                                    "waiting",
+                                    "done",
+                                    "failed"
+                                  ]
+                                },
+                                "requestedAt": {
+                                  "type": "string"
+                                },
+                                "finishedAt": {
+                                  "description": "When the numbers were last read from the channel.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "lastError": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "requestedAt",
+                                "finishedAt",
+                                "lastError"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "totals": {
+                          "type": "object",
+                          "properties": {
+                            "productsListed": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Active Airstock products with any listing here."
+                            },
+                            "productsActive": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Active Airstock products buyers can order here."
+                            },
+                            "listings": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "activeListings": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "unmatchedListings": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Listings whose SKU (or Shopify variant map) matches no Airstock variant."
+                            },
+                            "units": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Units sold in the period (all listings, matched or not)."
+                            },
+                            "sales": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "currency": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string",
+                                    "description": "Exact decimal as a string."
+                                  }
+                                },
+                                "required": [
+                                  "currency",
+                                  "amount"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "What buyers paid in the period, after discounts, before tax."
+                            }
+                          },
+                          "required": [
+                            "productsListed",
+                            "productsActive",
+                            "listings",
+                            "activeListings",
+                            "unmatchedListings",
+                            "units",
+                            "sales"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "channel",
+                        "connectionId",
+                        "marketplaceId",
+                        "name",
+                        "refresh",
+                        "totals"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Products matching the search and filter."
+                  },
+                  "products": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "productId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "sku": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "variants": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "thumbnail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "units": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Units sold in the period on every storefront."
+                        },
+                        "storefronts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "inactive",
+                                  "draft",
+                                  "archived"
+                                ]
+                              },
+                              "listings": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "activeListings": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "priceMin": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Exact decimal as a string."
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "priceMax": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Exact decimal as a string."
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "compareAtPrice": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Exact decimal as a string."
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "currency": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "units": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "sales": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "currency": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string",
+                                      "description": "Exact decimal as a string."
+                                    }
+                                  },
+                                  "required": [
+                                    "currency",
+                                    "amount"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "status",
+                              "listings",
+                              "activeListings",
+                              "priceMin",
+                              "priceMax",
+                              "compareAtPrice",
+                              "currency",
+                              "url",
+                              "units",
+                              "sales"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Storefronts where the product is listed or sold; absent means not listed there."
+                        }
+                      },
+                      "required": [
+                        "productId",
+                        "name",
+                        "sku",
+                        "variants",
+                        "thumbnail",
+                        "units",
+                        "storefronts"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "unmatched": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "externalId": {
+                          "type": "string"
+                        },
+                        "sku": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "inactive",
+                            "draft",
+                            "archived"
+                          ]
+                        },
+                        "price": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "Exact decimal as a string."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "currency": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "units": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "externalId",
+                        "sku",
+                        "title",
+                        "status",
+                        "price",
+                        "currency",
+                        "units"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "Listings that match no Airstock variant, most sold first (at most 100)."
+                  }
+                },
+                "required": [
+                  "days",
+                  "from",
+                  "catalogProducts",
+                  "storefronts",
+                  "total",
+                  "products",
+                  "unmatched"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

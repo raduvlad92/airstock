@@ -170,6 +170,76 @@ export class FakeStore implements ShopifyAdmin {
     return out;
   }
 
+  /** Products not published on the online store (by product ID). */
+  readonly offlineProducts = new Set<string>();
+  /** Compare-at prices by variant ID. */
+  readonly compareAt = new Map<string, string>();
+  /** What buyers paid per unit, after discounts, by order line ID (else the variant's price). */
+  readonly linePrices = new Map<string, string>();
+  /** Items per page of the sales channel reads; one page by default. */
+  channelPageSize = Number.POSITIVE_INFINITY;
+  /** Sales channel reads, in order. */
+  readonly channelCalls: string[] = [];
+
+  async channelVariants(after: string | null) {
+    this.channelCalls.push(`variants:${after ?? ''}`);
+    const all = this.products.flatMap((p) =>
+      p.variants.map((v) => ({
+        variantId: v.variant.variantId,
+        productId: p.productId,
+        sku: v.variant.sku || null,
+        title: v.variant.title === 'Default Title' ? p.title : `${p.title} / ${v.variant.title}`,
+        price: v.price,
+        compareAtPrice: this.compareAt.get(v.variant.variantId) ?? null,
+        productStatus: p.status,
+        onlineStoreUrl:
+          p.status === 'ACTIVE' && !this.offlineProducts.has(p.productId)
+            ? `https://${this.domain.replace('.myshopify.com', '')}.example/products/${p.productId}`
+            : null,
+      })),
+    );
+    const start = Number(after ?? 0);
+    const end = Math.min(all.length, start + this.channelPageSize);
+    return {
+      currency: 'EUR',
+      variants: all.slice(start, end),
+      next: end < all.length ? String(end) : null,
+    };
+  }
+
+  async channelOrders(since: string, after: string | null) {
+    this.channelCalls.push(`orders:${since}:${after ?? ''}`);
+    const price = (variantId: string | null) =>
+      this.products.flatMap((p) => p.variants).find((v) => v.variant.variantId === variantId)
+        ?.price ?? null;
+    const sku = (variantId: string | null) =>
+      this.variants.find((v) => v.variantId === variantId)?.sku || null;
+    const all = this.orders
+      .map((o) => ({ ...o, updatedAt: o.updatedAt ?? o.createdAt }))
+      .filter((o) => o.updatedAt >= since)
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
+    const start = Number(after ?? 0);
+    const end = Math.min(all.length, start + this.channelPageSize);
+    return {
+      orders: all.slice(start, end).map((o) => ({
+        orderId: o.orderId,
+        createdAt: o.createdAt,
+        updatedAt: o.updatedAt,
+        cancelledAt: o.cancelledAt ?? null,
+        lines: o.lines.map((l) => ({
+          lineId: l.lineId,
+          variantId: l.variantId,
+          sku: sku(l.variantId),
+          quantity: l.quantity,
+          currentQuantity: l.currentQuantity ?? l.quantity,
+          unitPrice: this.linePrices.get(l.lineId) ?? price(l.variantId),
+          currency: 'EUR',
+        })),
+      })),
+      next: end < all.length ? String(end) : null,
+    };
+  }
+
   async startCatalogRead() {
     const id = `gid://shopify/BulkOperation/${this.nextId++}`;
     this.bulkReads.push(id);

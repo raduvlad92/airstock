@@ -1,6 +1,8 @@
 export {
   type BulkOperationState,
   CATALOG_BULK_QUERY,
+  type ChannelOrder,
+  type ChannelVariant,
   gid,
   httpShopifyAdmin,
   IDEMPOTENCY_KEY_ERRORS,
@@ -23,6 +25,13 @@ export {
   WEBHOOK_FIELDS,
   type WebhookStatus,
 } from './admin.ts';
+export {
+  type ChannelStep,
+  listingOf,
+  listingStatus,
+  refreshShopifyChannel,
+  salesOf,
+} from './channel.ts';
 export {
   signQuery,
   signWebhook,

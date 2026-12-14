@@ -81,6 +81,39 @@ export interface ShopifyReturn {
   }>;
 }
 
+/** A variant as the sales channels overview shows it (ADR 0039). */
+export interface ChannelVariant {
+  variantId: string;
+  productId: string;
+  sku: string | null;
+  title: string;
+  price: string | null;
+  compareAtPrice: string | null;
+  /** The product's status: ACTIVE, DRAFT, ARCHIVED, or UNLISTED. */
+  productStatus: string;
+  /** Null when the product is not published on the online store. */
+  onlineStoreUrl: string | null;
+}
+
+/** An order's lines with what buyers paid, for the sales channels overview. */
+export interface ChannelOrder {
+  orderId: string;
+  createdAt: string;
+  updatedAt: string;
+  cancelledAt: string | null;
+  lines: Array<{
+    lineId: string;
+    variantId: string | null;
+    sku: string | null;
+    quantity: number;
+    /** After edits and refunds of units not shipped. */
+    currentQuantity: number;
+    /** Per unit, after line and order discounts, in the store's currency. */
+    unitPrice: string | null;
+    currency: string | null;
+  }>;
+}
+
 export interface WebhookStatus {
   topic: string;
   status: 'subscribed' | 'already_subscribed' | 'failed';
@@ -187,6 +220,15 @@ export interface ShopifyAdmin {
   ): Promise<void>;
   /** Uploads a picture to Shopify's staged storage; returns the URL productSet takes. */
   stagePicture(file: { filename: string; mimeType: string; bytes: Uint8Array }): Promise<string>;
+  /** A page of variants with prices and product status, and the store's currency. */
+  channelVariants(
+    after: string | null,
+  ): Promise<{ currency: string | null; variants: ChannelVariant[]; next: string | null }>;
+  /** A page of orders changed at or after `since`, oldest change first, with line prices. */
+  channelOrders(
+    since: string,
+    after: string | null,
+  ): Promise<{ orders: ChannelOrder[]; next: string | null }>;
 }
 
 /** A product Airstock lists in Shopify (created with productSet; D21). */
@@ -347,6 +389,29 @@ const QUERIES = {
           lineItems(first: 50) { nodes { lineItem { id } } }
         }
       }
+    }
+  }`,
+  // Sales channels overview (ADR 0039). About 500 cost points a page.
+  channelVariants: `query($after: String) {
+    shop { currencyCode }
+    productVariants(first: 250, after: $after) {
+      nodes { id sku title price compareAtPrice product { id title status onlineStoreUrl } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }`,
+  // About 800 cost points a page: an order with more than 25 lines counts its first 25.
+  channelOrders: `query($query: String!, $after: String) {
+    orders(first: 10, sortKey: UPDATED_AT, query: $query, after: $after) {
+      nodes {
+        id createdAt updatedAt cancelledAt
+        lineItems(first: 25) {
+          nodes {
+            id sku quantity currentQuantity variant { id }
+            discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount currencyCode } }
+          }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
     }
   }`,
   webhooks: `query { webhookSubscriptions(first: 50) { nodes { id topic uri } } }`,
@@ -1131,6 +1196,86 @@ export function httpShopifyAdmin(
         );
       }
       return target.resourceUrl;
+    },
+
+    async channelVariants(after) {
+      const data = await call<{
+        shop: { currencyCode: string } | null;
+        productVariants: {
+          nodes: Array<{
+            id: string;
+            sku: string | null;
+            title: string;
+            price: string | null;
+            compareAtPrice: string | null;
+            product: { id: string; title: string; status: string; onlineStoreUrl: string | null };
+          }>;
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        };
+      }>(QUERIES.channelVariants, { after });
+      return {
+        currency: data.shop?.currencyCode ?? null,
+        variants: data.productVariants.nodes.map((v) => ({
+          variantId: numeric(v.id),
+          productId: numeric(v.product.id),
+          sku: v.sku?.trim() ? v.sku : null,
+          title:
+            v.title && v.title !== 'Default Title'
+              ? `${v.product.title} / ${v.title}`
+              : v.product.title,
+          price: v.price,
+          compareAtPrice: v.compareAtPrice,
+          productStatus: v.product.status,
+          onlineStoreUrl: v.product.onlineStoreUrl,
+        })),
+        next: data.productVariants.pageInfo.hasNextPage
+          ? data.productVariants.pageInfo.endCursor
+          : null,
+      };
+    },
+
+    async channelOrders(since, after) {
+      const data = await call<{
+        orders: {
+          nodes: Array<{
+            id: string;
+            createdAt: string;
+            updatedAt: string;
+            cancelledAt: string | null;
+            lineItems: {
+              nodes: Array<{
+                id: string;
+                sku: string | null;
+                quantity: number;
+                currentQuantity: number;
+                variant: { id: string } | null;
+                discountedUnitPriceAfterAllDiscountsSet: {
+                  shopMoney: { amount: string; currencyCode: string };
+                } | null;
+              }>;
+            };
+          }>;
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        };
+      }>(QUERIES.channelOrders, { query: `updated_at:>='${since}'`, after });
+      return {
+        orders: data.orders.nodes.map((o) => ({
+          orderId: numeric(o.id),
+          createdAt: o.createdAt,
+          updatedAt: o.updatedAt,
+          cancelledAt: o.cancelledAt,
+          lines: o.lineItems.nodes.map((l) => ({
+            lineId: numeric(l.id),
+            variantId: l.variant ? numeric(l.variant.id) : null,
+            sku: l.sku?.trim() ? l.sku : null,
+            quantity: l.quantity,
+            currentQuantity: l.currentQuantity,
+            unitPrice: l.discountedUnitPriceAfterAllDiscountsSet?.shopMoney.amount ?? null,
+            currency: l.discountedUnitPriceAfterAllDiscountsSet?.shopMoney.currencyCode ?? null,
+          })),
+        })),
+        next: data.orders.pageInfo.hasNextPage ? data.orders.pageInfo.endCursor : null,
+      };
     },
 
     async orderOfReverseFulfillmentOrder(id) {

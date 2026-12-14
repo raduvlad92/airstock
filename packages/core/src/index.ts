@@ -37,6 +37,34 @@ export {
 export type { Caller, CallerKind, Membership, Source } from './caller.ts';
 export { IMPORT_LIMITS } from './catalog/imports.ts';
 export {
+  AMAZON_ENDPOINTS,
+  AMAZON_MARKETPLACES,
+  type AmazonMarketplace,
+  type AmazonRegion,
+  amazonMarketplace,
+} from './channels/marketplaces.ts';
+export {
+  AMAZON_ORDER_DAYS,
+  CHANNEL_REFRESH_ON_VIEW_MS,
+  CHANNEL_REFRESH_TOPIC,
+  CHANNELS,
+  type Channel,
+  type ChannelListing,
+  type ChannelSale,
+  claimRefresh,
+  dropListingsNotSeenSince,
+  failRefresh,
+  finishRefresh,
+  queueDueRefreshes,
+  queueRefresh,
+  type RefreshState,
+  replaceSalesSince,
+  SHOPIFY_ORDER_DAYS,
+  saveListings,
+  saveRefreshStep,
+  saveSales,
+} from './channels/store.ts';
+export {
   authenticateApiToken,
   resolveConnectionGrant,
   type VerifiedConnectionToken,

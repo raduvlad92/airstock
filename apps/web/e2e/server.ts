@@ -11,8 +11,11 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type AmazonApi, AmazonApiError, type AmazonConfig } from '@airstock/amazon';
 import {
   type AuditEvent,
+  CHANNEL_REFRESH_TOPIC,
+  type Channel,
   dispatchOutbox,
   ensureUser,
   execute,
@@ -24,6 +27,8 @@ import {
   runExportJob,
   runImportJob,
   runReportExportJob,
+  saveListings,
+  saveSales,
   sessionCaller,
   shopifyConnectorCaller,
   uuidv7,
@@ -31,9 +36,11 @@ import {
 } from '@airstock/core';
 import { PgDatabase, poolSource } from '@airstock/db';
 import { migrate } from '@airstock/db/migrate';
+import { TokenCipher } from '@airstock/shopify';
 import pg from 'pg';
 import { prepareAppRole } from '../../../test/cluster-roles.ts';
 import { createApp } from '../../worker/src/app.ts';
+import { runChannelRefresh } from '../../worker/src/channels.ts';
 import { memoryMediaStore, nodeHasher } from '../../worker/src/media-memory.ts';
 import {
   cookie,
@@ -133,6 +140,74 @@ const webhookDeps = {
   },
   schedule: async () => {},
 };
+// Amazon (ADR 0039): one seller account, connected with its own app. Amazon accepts the client
+// secret "e2e-secret" and the refresh token "Atzr|e2e"; the account sells on Amazon.de.
+const AMAZON_DE = 'A1PA6795UKMFR9';
+const amazonRefused = () =>
+  new AmazonApiError('Amazon refused the access. Connect the account again.', 400, false, true);
+const e2eSeller: AmazonApi = {
+  marketplaceParticipations: async () => [
+    { id: AMAZON_DE, name: 'Amazon.de', countryCode: 'DE', currency: 'EUR', participating: true },
+  ],
+  searchListings: async () => ({
+    total: 3,
+    nextToken: null,
+    items: [
+      ['E2E-SHIRT', 'B0E2ESHIRT', 'Linen shirt', true, '42.00'],
+      ['E2E-MUG', 'B0E2EMUG01', 'Clay mug', false, '12.00'],
+      ['AMZ-BUNDLE', 'B0E2EBUNDL', 'Gift bundle', true, '59.00'],
+    ].map(([sku, asin, title, buyable, price]) => ({
+      sku: sku as string,
+      asin: asin as string,
+      title: title as string,
+      statuses: buyable ? ['BUYABLE', 'DISCOVERABLE'] : ['DISCOVERABLE'],
+      price: price as string,
+      currency: 'EUR',
+      createdDate: null,
+    })),
+  }),
+  createReport: async () => 'e2e-report',
+  getReport: async () => ({ status: 'DONE', documentId: 'e2e-doc' }),
+  getReportDocument: async () =>
+    [
+      'amazon-order-id\tpurchase-date\torder-status\tsales-channel\torder-item-id\tsku\tquantity\tcurrency\titem-price',
+      `302-1\t${new Date(Date.now() - 86_400_000).toISOString()}\tShipped\tAmazon.de\t1\tE2E-SHIRT\t3\tEUR\t126.00`,
+      `302-2\t${new Date(Date.now() - 172_800_000).toISOString()}\tShipped\tAmazon.de\t2\tAMZ-BUNDLE\t1\tEUR\t59.00`,
+    ].join('\n'),
+};
+const amazon: AmazonConfig = {
+  cipher: await TokenCipher.fromBase64('a1', Buffer.alloc(32, 9).toString('base64')),
+  app: null,
+  lwa: (_clientId, clientSecret) => ({
+    exchangeCode: async () => {
+      throw amazonRefused();
+    },
+    refresh: async (refreshToken) => {
+      if (clientSecret !== 'e2e-secret' || refreshToken !== 'Atzr|e2e') throw amazonRefused();
+      return { accessToken: 'Atza|e2e', refreshToken: null, expiresIn: 3600 };
+    },
+  }),
+  api: ({ auth, refreshToken }) => {
+    const authed =
+      <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+      async (...args: A) => {
+        await auth.refresh(refreshToken);
+        return fn(...args);
+      };
+    return {
+      marketplaceParticipations: authed(e2eSeller.marketplaceParticipations),
+      searchListings: authed(e2eSeller.searchListings),
+      createReport: authed(e2eSeller.createReport),
+      getReport: authed(e2eSeller.getReport),
+      getReportDocument: authed(e2eSeller.getReportDocument),
+    };
+  },
+};
+const logger = {
+  error: (message: string, data?: object) => console.error(message, data),
+  info: () => {},
+};
+
 const app = createApp({
   database: () => ({ transaction: (ctx, fn) => db.transaction(ctx, fn), close: async () => {} }),
   audit,
@@ -148,6 +223,15 @@ const app = createApp({
           await runExportJob(jobDeps, m.shopId, payload.exportId);
         if (m.topic === REPORT_EXPORT_TOPIC && payload.exportId)
           await runReportExportJob(jobDeps, m.shopId, payload.exportId);
+        // Amazon reads run to the end at once (there is no Shopify store to read here).
+        const refresh = m.payload as { channel?: Channel; connectionId?: string };
+        if (m.topic === CHANNEL_REFRESH_TOPIC && refresh.channel === 'amazon') {
+          const deps = { db, logger, shopify: null, amazon: { db, audit, logger, amazon } };
+          for (let i = 0; i < 10; i++) {
+            const delay = await runChannelRefresh(deps, m.shopId, 'amazon', refresh.connectionId!);
+            if (delay === null) break;
+          }
+        }
         await handleWebhookOutbox(webhookDeps, m);
       }
     }),
@@ -169,7 +253,8 @@ const app = createApp({
     signingKey: 'e2e-media-signing-key-0123456789',
     publicUrl: ORIGIN,
   },
-  logger: { error: (message, data) => console.error(message, data), info: () => {} },
+  amazon,
+  logger,
 });
 
 async function stockDrift(shopId: string): Promise<void> {
@@ -229,6 +314,97 @@ async function shortageOrder(url: URL): Promise<unknown> {
   }
 }
 
+/**
+ * Sales channels (ADR 0039): a Shopify store as its last read left it, without Shopify. E2E-SHIRT
+ * is on sale at 39.00, E2E-SCARF is not on the online store, one listing matches no Airstock SKU,
+ * and two shirts sold yesterday.
+ */
+async function shopifyChannel(shopId: string): Promise<unknown> {
+  const owner = new pg.Client({ connectionString: ownerUrl.toString() });
+  await owner.connect();
+  const connectionId = uuidv7();
+  const domain = `e2e-${connectionId.slice(-8)}.myshopify.com`;
+  try {
+    const { rows } = await owner.query<{ id: string }>(
+      `select id from memberships where shop_id = $1 and role = 'owner' limit 1`,
+      [shopId],
+    );
+    await owner.query(
+      `insert into shopify_connections (shop_id, id, shop_domain, scopes, token_key_id,
+         installed_by_membership_id)
+       values ($1, $2, $3, $4, 'k1', $5)`,
+      [shopId, connectionId, domain, ['read_products', 'read_orders'], rows[0]!.id],
+    );
+    await owner.query(
+      `insert into channel_refreshes (shop_id, channel, connection_id, status, finished_at)
+       values ($1, 'shopify', $2, 'done', now())`,
+      [shopId, connectionId],
+    );
+  } finally {
+    await owner.end();
+  }
+  const now = new Date();
+  const url = (handle: string) =>
+    `https://${domain.replace('.myshopify.com', '')}.example/products/${handle}`;
+  await db.transaction({ shopId, userId: null }, async (tx) => {
+    await saveListings(
+      tx,
+      'shopify',
+      connectionId,
+      [
+        {
+          externalId: '101',
+          sku: 'E2E-SHIRT',
+          title: 'Linen shirt',
+          status: 'active',
+          price: '39.00',
+          compareAtPrice: '49.00',
+          currency: 'EUR',
+          url: url('linen-shirt'),
+        },
+        {
+          externalId: '102',
+          sku: 'E2E-SCARF',
+          title: 'Wool scarf',
+          status: 'inactive',
+          price: '25.00',
+          currency: 'EUR',
+        },
+        {
+          externalId: '103',
+          sku: 'GIFT-CARD',
+          title: 'Gift card',
+          status: 'active',
+          price: '50.00',
+          currency: 'EUR',
+          url: url('gift-card'),
+        },
+      ],
+      now,
+    );
+    await saveSales(
+      tx,
+      'shopify',
+      connectionId,
+      [
+        {
+          externalLineId: '9001',
+          externalOrderId: '5001',
+          listingExternalId: '101',
+          sku: 'E2E-SHIRT',
+          orderedAt: new Date(Date.now() - 86_400_000).toISOString(),
+          quantity: 2,
+          amount: '70.00',
+          currency: 'EUR',
+          cancelled: false,
+        },
+      ],
+      now,
+    );
+  });
+  return { connectionId, domain };
+}
+
 const TYPES: Record<string, string> = {
   '.js': 'text/javascript',
   '.css': 'text/css',
@@ -275,6 +451,12 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/__e2e/shortage') {
       const result = await shortageOrder(url);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(result));
+      return;
+    }
+    if (url.pathname === '/__e2e/shopify-channel') {
+      const result = await shopifyChannel(url.searchParams.get('shopId') ?? '');
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(result));
       return;

@@ -241,7 +241,12 @@ export function landingPage(): Response {
  * 'wasm-unsafe-eval' so the scanner at /app/scan can compile the vendored zxing-wasm decoder
  * (plan D13). It allows WebAssembly compilation only, not eval().
  */
-export function appShellPage(input: { email: string; mcpUrl: string }): Response {
+export function appShellPage(input: {
+  email: string;
+  mcpUrl: string;
+  /** How Amazon connects here: Airstock's app, a seller's own app, or not at all (ADR 0039). */
+  amazon?: 'app' | 'own' | 'off';
+}): Response {
   const doc = html`<!doctype html>
 <html lang="en">
 <head>
@@ -259,7 +264,7 @@ export function appShellPage(input: { email: string; mcpUrl: string }): Response
 <script type="module" src="${APP_ASSETS}/app.js"></script>
 </head>
 <body>
-<div id="root" data-email="${input.email}" data-mcp-url="${input.mcpUrl}"></div>
+<div id="root" data-email="${input.email}" data-mcp-url="${input.mcpUrl}" data-amazon="${input.amazon ?? 'off'}"></div>
 <noscript><p>Airstock needs JavaScript. <a href="/auth/login">Sign in again</a> after enabling it.</p></noscript>
 </body>
 </html>`;

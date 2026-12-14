@@ -1,3 +1,4 @@
+import type { AmazonConfig } from '@airstock/amazon';
 import { type ShopifyPushPayload, uuidv7 } from '@airstock/core';
 import {
   pushAvailability,
@@ -42,7 +43,7 @@ export interface Merchant {
   warehouseId: string;
 }
 
-export async function shopifyHarness() {
+export async function shopifyHarness(options: { amazon?: AmazonConfig } = {}) {
   const stores = new Map<string, FakeStore>();
   const auth = new FakeAuth();
   const queued: JobMessage[] = [];
@@ -73,6 +74,7 @@ export async function shopifyHarness() {
   };
   const t: TestApp = await testApp({
     shopify,
+    amazon: options.amazon,
     files: fileStore,
     jobs: {
       async send(message) {

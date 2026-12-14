@@ -1,0 +1,145 @@
+{
+  "/api/v1/shops/{shopId}/amazon/connections/{connectionId}/disconnect": {
+    "post": {
+      "operationId": "amazon.connections.disconnect",
+      "summary": "Disconnect an Amazon seller account",
+      "description": "Forgets the account’s access and stops reading it. Its listings and sales disappear from the overview. To also end the access on Amazon’s side, remove Airstock under Manage your apps in Seller Central.",
+      "x-permission": "connections.manage",
+      "x-connection-scope": "session",
+      "x-audit-action": "amazon.connection.disconnected",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "connectionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "description": "Unique per command. Retrying with the same key within 7 days returns the original result without repeating the effect. After 7 days the key is forgotten, and a request with it runs as a new one.",
+          "schema": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "connection": {
+                    "type": "object",
+                    "properties": {
+                      "connectionId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "sellingPartnerId": {
+                        "type": "string"
+                      },
+                      "region": {
+                        "type": "string",
+                        "enum": [
+                          "na",
+                          "eu",
+                          "fe"
+                        ]
+                      },
+                      "homeMarketplaceId": {
+                        "type": "string"
+                      },
+                      "marketplaces": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "countryCode": {
+                              "type": "string"
+                            },
+                            "currency": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "countryCode",
+                            "currency"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "active",
+                          "disconnected"
+                        ]
+                      },
+                      "ownApp": {
+                        "type": "boolean",
+                        "description": "Connected with the seller’s own developer app."
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      },
+                      "disconnectedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "connectionId",
+                      "sellingPartnerId",
+                      "region",
+                      "homeMarketplaceId",
+                      "marketplaces",
+                      "status",
+                      "ownApp",
+                      "createdAt",
+                      "disconnectedAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "connection"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

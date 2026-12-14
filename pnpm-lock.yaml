@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@airstock/amazon':
+        specifier: workspace:*
+        version: link:packages/amazon
       '@airstock/core':
         specifier: workspace:*
         version: link:packages/core
@@ -108,6 +111,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@airstock/amazon':
+        specifier: workspace:*
+        version: link:../../packages/amazon
       '@airstock/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -145,6 +151,18 @@ importers:
       wrangler:
         specifier: 4.156.0
         version: 4.156.0(@cloudflare/workers-types@5.20261030.1)(@types/node@22.20.5)
+
+  packages/amazon:
+    dependencies:
+      '@airstock/core':
+        specifier: workspace:*
+        version: link:../core
+      '@airstock/db':
+        specifier: workspace:*
+        version: link:../db
+      '@airstock/shopify':
+        specifier: workspace:*
+        version: link:../shopify
 
   packages/core:
     dependencies:

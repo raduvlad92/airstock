@@ -31,7 +31,16 @@ telemetry.start();
 
 createRoot(root).render(
   <StrictMode>
-    <AppInfoProvider info={{ email: root.dataset.email ?? '', mcpUrl: root.dataset.mcpUrl ?? '' }}>
+    <AppInfoProvider
+      info={{
+        email: root.dataset.email ?? '',
+        mcpUrl: root.dataset.mcpUrl ?? '',
+        amazon:
+          root.dataset.amazon === 'app' || root.dataset.amazon === 'own'
+            ? root.dataset.amazon
+            : 'off',
+      }}
+    >
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>

@@ -8,6 +8,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@airstock/amazon": "workspace:*",
     "@airstock/core": "workspace:*",
     "@airstock/db": "workspace:*",
     "@airstock/pdf": "workspace:*",

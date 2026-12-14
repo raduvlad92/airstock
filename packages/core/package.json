@@ -13,7 +13,8 @@
     "./labels": "./src/labels/layouts.ts",
     "./packs": "./src/catalog/packs.ts",
     "./activity": "./src/activity/vocabulary.ts",
-    "./reports": "./src/reports/catalog.ts"
+    "./reports": "./src/reports/catalog.ts",
+    "./marketplaces": "./src/channels/marketplaces.ts"
   },
   "dependencies": {
     "@airstock/db": "workspace:*",

@@ -61,6 +61,7 @@ function ShopSwitcher() {
 
 const NAV = [
   { to: '/shops/$shopId/products', label: 'Products', permission: 'catalog.read' },
+  { to: '/shops/$shopId/channels', label: 'Channels', permission: 'catalog.read' },
   { to: '/shops/$shopId/inventory', label: 'Inventory', permission: 'inventory.read' },
   { to: '/shops/$shopId/warehouses', label: 'Warehouses', permission: 'storage.read' },
   { to: '/shops/$shopId/suppliers', label: 'Suppliers', permission: 'catalog.read' },

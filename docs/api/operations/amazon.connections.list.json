@@ -1,0 +1,128 @@
+{
+  "/api/v1/shops/{shopId}/amazon/connections": {
+    "get": {
+      "operationId": "amazon.connections.list",
+      "summary": "List connected Amazon seller accounts",
+      "x-permission": "shop.read",
+      "x-connection-scope": "shop:read",
+      "x-audit-action": "amazon.connections.listed",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "connections": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "connectionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "sellingPartnerId": {
+                          "type": "string"
+                        },
+                        "region": {
+                          "type": "string",
+                          "enum": [
+                            "na",
+                            "eu",
+                            "fe"
+                          ]
+                        },
+                        "homeMarketplaceId": {
+                          "type": "string"
+                        },
+                        "marketplaces": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "countryCode": {
+                                "type": "string"
+                              },
+                              "currency": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "countryCode",
+                              "currency"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "disconnected"
+                          ]
+                        },
+                        "ownApp": {
+                          "type": "boolean",
+                          "description": "Connected with the seller’s own developer app."
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "disconnectedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "connectionId",
+                        "sellingPartnerId",
+                        "region",
+                        "homeMarketplaceId",
+                        "marketplaces",
+                        "status",
+                        "ownApp",
+                        "createdAt",
+                        "disconnectedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "connections"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

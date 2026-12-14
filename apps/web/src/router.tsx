@@ -4,6 +4,7 @@ import { parseLabelsSearch } from './labels/search.ts';
 import { ActivityPage, parseActivitySearch } from './pages/activity.tsx';
 import { AlertsPage } from './pages/alerts.tsx';
 import { FamiliesSettingsPage, FieldsSettingsPage } from './pages/catalog-settings.tsx';
+import { ChannelsPage } from './pages/channels.tsx';
 import { CountsPage } from './pages/counts.tsx';
 import { ImportsPage } from './pages/imports.tsx';
 import {
@@ -73,6 +74,13 @@ const productsRoute = createRoute({
     typeof search.item === 'string' && /^[0-9a-f-]{36}$/.test(search.item)
       ? { item: search.item }
       : {},
+});
+const channelsRoute = createRoute({
+  getParentRoute: () => shopRoute,
+  path: '/channels',
+  component: ChannelsPage,
+  validateSearch: (search: Record<string, unknown>): { connected?: string } =>
+    typeof search.connected === 'string' ? { connected: search.connected } : {},
 });
 const importsRoute = createRoute({
   getParentRoute: () => shopRoute,
@@ -245,6 +253,7 @@ export const routeTree = rootRoute.addChildren([
   shopRoute.addChildren([
     shopIndexRoute,
     productsRoute,
+    channelsRoute,
     importsRoute,
     inventoryRoute.addChildren([inventoryIndexRoute, transfersRoute, returnsRoute, countsRoute]),
     warehousesRoute,

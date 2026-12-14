@@ -1,0 +1,13 @@
+{
+  "name": "@airstock/amazon",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@airstock/core": "workspace:*",
+    "@airstock/db": "workspace:*",
+    "@airstock/shopify": "workspace:*"
+  }
+}

@@ -18,6 +18,7 @@ import { catalogPackagingOperations } from './catalog-packaging.ts';
 import { catalogQueryOperations } from './catalog-query.ts';
 import { catalogSchemaOperations } from './catalog-schema.ts';
 import { catalogVariantsOperations } from './catalog-variants.ts';
+import { amazonIntegrationCallbacks, channelsOperations } from './channels.ts';
 import { importsOperations } from './imports.ts';
 import { inventoryOperations } from './inventory.ts';
 import { inventoryAdjustmentsOperations } from './inventory-adjustments.ts';
@@ -62,6 +63,7 @@ export const operations: readonly AnyOperation[] = [
   ...catalogQueryOperations,
   ...catalogSchemaOperations,
   ...catalogVariantsOperations,
+  ...channelsOperations,
   ...importsOperations,
   ...inventoryOperations,
   ...inventoryAdjustmentsOperations,
@@ -105,9 +107,11 @@ export const mcpComposites: readonly McpComposite[] = [...mediaComposites];
 
 /**
  * Integration callbacks: run through the pipeline like any operation, but only from the
- * Shopify install flow and verified webhooks. No REST route or MCP tool (plan Section 5.4).
+ * Shopify install flow and verified webhooks, and the Amazon connect flow. No REST route or MCP
+ * tool (plan Section 5.4).
  */
 export const integrationCallbacks: readonly AnyOperation[] = [
+  ...amazonIntegrationCallbacks,
   ...shopifyIntegrationCallbacks,
   ...shopifyOnboardingCallbacks,
   ...shopifyOrderCallbacks,
@@ -125,6 +129,7 @@ export * from './catalog-packaging.ts';
 export * from './catalog-query.ts';
 export * from './catalog-schema.ts';
 export * from './catalog-variants.ts';
+export * from './channels.ts';
 export * from './imports.ts';
 export * from './inventory.ts';
 export * from './inventory-adjustments.ts';

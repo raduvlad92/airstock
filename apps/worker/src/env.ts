@@ -36,6 +36,20 @@ export interface Env {
   SHOPIFY_TOKEN_KEY?: string;
   /** Names the token key, stored next to each ciphertext so the key can rotate. */
   SHOPIFY_TOKEN_KEY_ID?: string;
+  /** 32 random bytes, Base64: encrypts stored Amazon refresh tokens (ADR 0039). Amazon is off until it is set. */
+  AMAZON_TOKEN_KEY?: string;
+  /** Names the Amazon token key, stored next to each ciphertext so the key can rotate. */
+  AMAZON_TOKEN_KEY_ID?: string;
+  /**
+   * Airstock's Selling Partner API app (Solution Provider Portal). Without it, sellers connect
+   * with their own private app (self-authorization).
+   */
+  AMAZON_APP_ID?: string;
+  AMAZON_LWA_CLIENT_ID?: string;
+  /** The app's Login with Amazon client secret. */
+  AMAZON_LWA_CLIENT_SECRET?: string;
+  /** "1" while the app is a draft: Seller Central then authorizes it with version=beta. */
+  AMAZON_APP_BETA?: string;
   /** Resend API key with sending access to the EMAIL_FROM domain (plan M7, ADR 0009). */
   RESEND_API_KEY?: string;
   /** Sender, for example: Airstock <invites@mail.airstock.example>. */

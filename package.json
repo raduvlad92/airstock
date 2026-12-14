@@ -29,6 +29,7 @@
     "e2e": "pnpm --filter @airstock/web e2e"
   },
   "devDependencies": {
+    "@airstock/amazon": "workspace:*",
     "@airstock/core": "workspace:*",
     "@airstock/db": "workspace:*",
     "@airstock/shopify": "workspace:*",

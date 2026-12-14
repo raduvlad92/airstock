@@ -94,6 +94,7 @@ export class FakeWorkos implements WorkosClient {
 
 export interface TestOptions {
   shopify?: ShopifyAppConfig;
+  amazon?: AppDeps['amazon'];
   jobs?: AppDeps['jobs'];
   dispatch?: AppDeps['dispatch'];
   files?: AppDeps['files'];
@@ -180,6 +181,7 @@ export async function testApp(options: TestOptions = {}): Promise<TestApp> {
     mcp,
     web,
     shopify: options.shopify ?? null,
+    amazon: options.amazon ?? null,
     jobs: options.jobs,
     dispatch: options.dispatch,
     files: options.files,

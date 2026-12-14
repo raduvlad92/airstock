@@ -6,7 +6,7 @@
  * A new module adds one line in each of the three sorted groups below. `registry.test.ts`
  * fails when an exported operation is in no list, or in more than one (ADR 0005).
  */
-import type { AnyOperation } from '../registry.ts';
+import type { AnyOperation, McpComposite } from '../registry.ts';
 import { accessOperations } from './access.ts';
 import { activityOperations } from './activity.ts';
 import { alertsOperations } from './alerts.ts';
@@ -30,7 +30,7 @@ import { inventorySettingsOperations } from './inventory-settings.ts';
 import { inventoryTransfersOperations } from './inventory-transfers.ts';
 import { inventoryValuationOperations } from './inventory-valuation.ts';
 import { labelsOperations } from './labels.ts';
-import { mediaOperations } from './media.ts';
+import { mediaComposites, mediaOperations } from './media.ts';
 import { membersOperations } from './members.ts';
 import { pickingOperations } from './picking.ts';
 import { purchasingOperations } from './purchasing.ts';
@@ -96,6 +96,12 @@ export const operations: readonly AnyOperation[] = [
 export const operationsById: ReadonlyMap<string, AnyOperation> = new Map(
   operations.map((op) => [op.id, op]),
 );
+
+/**
+ * MCP actions the server runs by composing operations, for work that cannot sit inside one
+ * transaction (downloading a picture). No REST route of their own: REST clients run the steps.
+ */
+export const mcpComposites: readonly McpComposite[] = [...mediaComposites];
 
 /**
  * Integration callbacks: run through the pipeline like any operation, but only from the

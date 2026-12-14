@@ -3,11 +3,11 @@
  * permission, an audit action, and either an MCP tool or a documented exception.
  * A new feature is incomplete until this passes.
  */
-import { buildMcpTools, isMcpExposure, operations } from '@airstock/core';
+import { buildMcpTools, isMcpExposure, mcpComposites, operations } from '@airstock/core';
 
 const problems: string[] = [];
 const seen = { ids: new Set<string>(), actions: new Set<string>(), routes: new Set<string>() };
-const tools = buildMcpTools(operations);
+const tools = buildMcpTools(operations, mcpComposites);
 const viaMcp = new Map(
   tools.flatMap((t) => t.actions.map((a) => [a.operation.id, t.name] as const)),
 );
@@ -37,6 +37,17 @@ for (const op of operations) {
     mcp = `exception: ${op.mcp.exception}`;
   }
   rows.push([op.id, route, op.permission, op.audit.action, mcp]);
+}
+for (const tool of tools) {
+  for (const { action, composite } of tool.composites) {
+    rows.push([
+      composite.id,
+      '(MCP only)',
+      composite.permission,
+      '(its operations)',
+      `${tool.name} (${action})`,
+    ]);
+  }
 }
 if (tools.length > 25) problems.push(`${tools.length} MCP tools; the launch target is 25 or fewer`);
 

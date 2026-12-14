@@ -6,6 +6,7 @@ import {
   buildMcpTools,
   integrationCallbacks,
   isMcpExposure,
+  mcpComposites,
   operations,
   resolveToolCall,
 } from '@airstock/core';
@@ -62,7 +63,7 @@ describe('operation registry (PRD 9.3, A23)', () => {
   });
 
   it('builds flat object schemas that every MCP client can read', () => {
-    for (const tool of buildMcpTools(operations)) {
+    for (const tool of buildMcpTools(operations, mcpComposites)) {
       const schema = z.toJSONSchema(tool.inputSchema, { io: 'input' }) as { type: string };
       expect(schema.type).toBe('object');
     }
@@ -75,9 +76,28 @@ describe('operation registry (PRD 9.3, A23)', () => {
       reservationId: 'x',
       idempotency_key: 'k',
     });
-    expect(call.operation.id).toBe('inventory.reservations.release');
+    expect(call.operation?.id).toBe('inventory.reservations.release');
     expect(call.input).toEqual({ reservationId: 'x' });
     expect(call.idempotencyKey).toBe('k');
+  });
+
+  it('adds composite actions to their tool and routes them by action', () => {
+    const media = buildMcpTools(operations, mcpComposites).find((t) => t.name === 'manage_media')!;
+    expect(media.composites.map((c) => c.action)).toEqual(['upload']);
+    expect(media.fileParams).toEqual(['file']);
+    expect(Object.keys(media.inputSchema.shape)).toEqual(
+      expect.arrayContaining(['urls', 'file', 'idempotency_key']),
+    );
+    const upload = resolveToolCall(media, {
+      action: 'upload',
+      urls: ['https://example.com/a.jpg'],
+      idempotency_key: 'k',
+    });
+    expect(upload.operation).toBeNull();
+    expect(upload.composite?.id).toBe('catalog.media.uploads.from_url');
+    expect(upload.input).toEqual({ urls: ['https://example.com/a.jpg'] });
+    const list = resolveToolCall(media, { action: 'list', productId: 'p' });
+    expect(list.operation?.id).toBe('catalog.media.list');
   });
 
   it('marks stock commands as idempotent-required', () => {

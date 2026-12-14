@@ -75,10 +75,18 @@ Originals are the largest per-shop storage cost, and phone and camera pictures a
 - **Browser.** Before hashing, the dashboard re-encodes an original whose long side exceeds the limit: JPEG stays JPEG (quality 0.9), PNG stays PNG, WebP stays WebP. AVIF becomes WebP, because canvases cannot encode AVIF; a browser that cannot encode WebP sends JPEG. The bitmap is decoded with its EXIF orientation applied, and re-encoding drops the file's metadata, GPS included. HEIC is converted straight to the limit. The thumbnail and display image are made from the shrunk size, so neither is larger than the original. Pictures within the limit, GIFs (which may be animated), and PDFs are uploaded untouched, and the byte limit applies after shrinking.
 - **Server.** The intent gives the limit as the original's `maxSide`. While the original streams, the Worker reads its size from the header (JPEG start of frame, PNG IHDR, WebP VP8, VP8L, or VP8X, and AVIF's `ispe` property of the primary item) and refuses a larger one with `422 original_too_large` (with `maxSide`, `width`, and `height`), which fails the intent like any other rejection. A header it cannot read is not a reason to refuse. GIFs are not checked. The checksum and signature checks are unchanged.
 
+## Update, 14 December 2026: MCP uploads pictures by web address
+
+MCP tools cannot carry a file's bytes, so ChatGPT and other assistants could link pictures but not add them. `manage_media upload` takes up to 10 picture web addresses (http or https), or a picture the person attached in ChatGPT (the tool lists `file` in `openai/fileParams`, and ChatGPT sends a temporary download link), plus the usual link arguments.
+
+- **Steps.** The Worker checks the caller's `catalog.write` permission and `catalog:write` scope first, then downloads each picture outside any transaction (20 seconds, 20 MB, JPEG, PNG, WebP, AVIF, or GIF by signature). Like the browser, it shrinks an original larger than the shop's limit (JPEG and PNG keep their type, WebP and AVIF become WebP, GIFs are kept) and makes the 320 px and 1,600 px WebP derivatives. Then it runs the ordinary operations: `catalog.media.uploads.create` (with the address, without its query, as `source` in the history), the three parts through the same streaming checks as a PUT, and `catalog.media.uploads.finalize` with the links. Each picture succeeds or fails on its own, and the answer lists every failed address with its reason; a picture that fails part-way leaves an intent that fails or expires and is swept. One idempotency key covers the call (each picture's steps derive their keys from it).
+- **Resizing.** Cloudflare Images (the `IMAGES` binding) does the resizing next to the Worker, so the Worker's CPU still does no image work. It is free up to 5,000 transformations a month; each picture uses two or three. Without the binding the action is refused with `503 media_unavailable`.
+- **Shape.** It is an MCP-only composite action (`McpComposite`, `catalog.media.uploads.from_url`), not a registry operation, because an operation's handler runs inside one transaction. REST clients already run the steps themselves.
+
 ## Why
 
 - **One path through the Worker.** Uploading through the Worker keeps a single authenticated path with the checksum and signature checks where the bytes pass, and no R2 credentials in the browser.
-- **No image CPU on the server.** Browser-made derivatives keep image work off the Worker (PRD 4.5: processing has its own budget); the server only reads headers.
+- **No image CPU on the server.** Browser-made derivatives keep image work off the Worker (PRD 4.5: processing has its own budget); the server only reads headers. Pictures uploaded by web address are resized by Cloudflare Images, also off the Worker.
 - **One event per view.** Signed links let one audited request cover every image it shows (Q1), instead of an event per thumbnail.
 - **No orphaned attachments.** Failing the whole intent on any rejection keeps the states simple: an intent either finalizes with every part checked or leaves nothing behind.
 
@@ -89,3 +97,4 @@ Originals are the largest per-shop storage cost, and phone and camera pictures a
 - Files outgrow a single request. Workers accept bodies up to 100 MB on this plan; multipart upload would be needed beyond that.
 - The Phase 1 measurements show the upload's CPU time or the bytes per media item matter for the cost model.
 - Unlinked files need a retention rule.
+- Pictures uploaded by web address pass 5,000 transformations a month, or an address needs more than 20 seconds or 10 pictures per call.

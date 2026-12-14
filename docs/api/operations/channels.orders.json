@@ -1,0 +1,349 @@
+{
+  "/api/v1/shops/{shopId}/channels/orders": {
+    "get": {
+      "operationId": "channels.orders",
+      "summary": "Recent orders from the sales channels, with fees and profit",
+      "description": "Use this when someone asks for recent Amazon or Shopify orders: date, storefront, status, fulfillment (Amazon FBA or the seller), items, what the buyer paid, and, with costs.read, the fees, VAT, cost, and profit of each order in the shop’s currency. Newest first. Cancelled orders are left out.",
+      "x-permission": "catalog.read",
+      "x-connection-scope": "catalog:read",
+      "x-audit-action": "channels.orders.read",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "days",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        {
+          "name": "storefront",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "productId",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "description": "Only orders with this product.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "description": "Order number or SKU contains.",
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        {
+          "name": "offset",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currency": {
+                    "type": "string"
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "orders": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "The storefront key."
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "shopify",
+                            "amazon"
+                          ]
+                        },
+                        "storefront": {
+                          "type": "string"
+                        },
+                        "orderId": {
+                          "type": "string"
+                        },
+                        "orderedAt": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "fulfillment": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "channel",
+                                "merchant"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "url": {
+                          "description": "The order in Seller Central or the Shopify admin.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "orderCurrency": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "paid": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "Exact decimal as a string."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "What buyers paid, in the order currency."
+                        },
+                        "lines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "sku": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "productId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "productName": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "amount": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Exact decimal as a string."
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "What buyers paid for the line, in the order currency."
+                              }
+                            },
+                            "required": [
+                              "sku",
+                              "productId",
+                              "productName",
+                              "quantity",
+                              "amount"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "numbers": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "units": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "revenue": {
+                                  "type": "string",
+                                  "description": "What buyers paid for items and shipping, tax included."
+                                },
+                                "refunds": {
+                                  "type": "string",
+                                  "description": "Given back to buyers (negative)."
+                                },
+                                "vat": {
+                                  "type": "string",
+                                  "description": "VAT in what buyers paid, less the VAT of refunds."
+                                },
+                                "fees": {
+                                  "type": "string",
+                                  "description": "Fees the channel charged, as posted (negative)."
+                                },
+                                "feesEstimated": {
+                                  "type": "string",
+                                  "description": "Fees of orders the channel has not posted yet, from its estimate (negative)."
+                                },
+                                "reimbursements": {
+                                  "type": "string",
+                                  "description": "Paid back by the channel for lost or damaged stock."
+                                },
+                                "otherCosts": {
+                                  "type": "string",
+                                  "description": "Advertising and other channel costs (negative)."
+                                },
+                                "cost": {
+                                  "type": "string",
+                                  "description": "Cost of the units sold, at their moving average cost."
+                                },
+                                "profit": {
+                                  "type": "string",
+                                  "description": "Exact decimal as a string."
+                                },
+                                "margin": {
+                                  "description": "Profit as a share of revenue after VAT and refunds.",
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "unitsWithoutCost": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991,
+                                  "description": "Units sold whose variant has no cost; profit leaves their cost out."
+                                },
+                                "unconverted": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991,
+                                  "description": "Amounts left out because no exchange rate was known for their currency."
+                                }
+                              },
+                              "required": [
+                                "units",
+                                "revenue",
+                                "refunds",
+                                "vat",
+                                "fees",
+                                "feesEstimated",
+                                "reimbursements",
+                                "otherCosts",
+                                "cost",
+                                "profit",
+                                "margin",
+                                "unitsWithoutCost",
+                                "unconverted"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "In the shop’s currency; null without costs.read."
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "channel",
+                        "storefront",
+                        "orderId",
+                        "orderedAt",
+                        "status",
+                        "fulfillment",
+                        "url",
+                        "orderCurrency",
+                        "paid",
+                        "lines",
+                        "numbers"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "currency",
+                  "total",
+                  "orders"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

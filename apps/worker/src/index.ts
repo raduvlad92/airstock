@@ -1,6 +1,8 @@
+import { applyListingChanges } from '@airstock/amazon';
 import {
   ALERT_OPENED_TOPIC,
   ALERT_RESOLVED_TOPIC,
+  AMAZON_LISTING_TOPIC,
   type AuditEvent,
   type AuditSink,
   announceStockChanged,
@@ -22,6 +24,7 @@ import {
   REPORT_EXPORT_TOPIC,
   reconcileStock,
   recoverWebhookDeliveries,
+  refreshExchangeRates,
   runDailyAlertChecks,
   runExportJob,
   runImportJob,
@@ -434,6 +437,10 @@ export default {
           })),
         );
       }
+      // Euro reference rates for channel profit in several currencies (ADR 0040), once a day.
+      await refreshExchangeRates(db).catch((error) =>
+        logger.error('exchange_rates_failed', { error: String(error) }),
+      );
       // Sales channel numbers older than a few hours, and refreshes whose run stopped (ADR 0039).
       const refreshes = await queueDueRefreshes(db);
       if (refreshes.length > 0) {
@@ -867,6 +874,25 @@ async function runJobsMessage(
         await env.JOBS_QUEUE.send(
           { ...body, id: crypto.randomUUID() },
           { contentType: 'json', delaySeconds: delay },
+        );
+      }
+      return null;
+    }
+    if (body.topic === AMAZON_LISTING_TOPIC) {
+      // Listing changes asked for in Airstock, sent to Amazon (ADR 0040).
+      const p = body.payload as { connectionId: string; changeIds: string[] };
+      const amazon = await amazonConfigFromEnv(env);
+      if (!amazon) return null;
+      const delay = await applyListingChanges(
+        { db, audit: queueSink(env), logger, amazon },
+        body.shopId,
+        p.connectionId,
+        p.changeIds,
+      );
+      if (delay !== null) {
+        await env.JOBS_QUEUE.send(
+          { ...body, id: crypto.randomUUID() },
+          { contentType: 'json', delaySeconds: Math.min(900, delay) },
         );
       }
       return null;

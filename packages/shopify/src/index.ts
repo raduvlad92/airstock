@@ -27,6 +27,7 @@ export {
 } from './admin.ts';
 export {
   type ChannelStep,
+  feesOf,
   listingOf,
   listingStatus,
   refreshShopifyChannel,

@@ -10,6 +10,7 @@ import type { AnyOperation, McpComposite } from '../registry.ts';
 import { accessOperations } from './access.ts';
 import { activityOperations } from './activity.ts';
 import { alertsOperations } from './alerts.ts';
+import { amazonListingsOperations } from './amazon-listings.ts';
 import { catalogOperations } from './catalog.ts';
 import { catalogBulkOperations } from './catalog-bulk.ts';
 import { catalogBundlesOperations } from './catalog-bundles.ts';
@@ -18,6 +19,7 @@ import { catalogPackagingOperations } from './catalog-packaging.ts';
 import { catalogQueryOperations } from './catalog-query.ts';
 import { catalogSchemaOperations } from './catalog-schema.ts';
 import { catalogVariantsOperations } from './catalog-variants.ts';
+import { channelProfitOperations } from './channel-profit.ts';
 import { amazonIntegrationCallbacks, channelsOperations } from './channels.ts';
 import { importsOperations } from './imports.ts';
 import { inventoryOperations } from './inventory.ts';
@@ -55,6 +57,7 @@ export const operations: readonly AnyOperation[] = [
   ...accessOperations,
   ...activityOperations,
   ...alertsOperations,
+  ...amazonListingsOperations,
   ...catalogOperations,
   ...catalogBulkOperations,
   ...catalogBundlesOperations,
@@ -63,6 +66,7 @@ export const operations: readonly AnyOperation[] = [
   ...catalogQueryOperations,
   ...catalogSchemaOperations,
   ...catalogVariantsOperations,
+  ...channelProfitOperations,
   ...channelsOperations,
   ...importsOperations,
   ...inventoryOperations,
@@ -121,6 +125,7 @@ export const integrationCallbacks: readonly AnyOperation[] = [
 export * from './access.ts';
 export * from './activity.ts';
 export * from './alerts.ts';
+export * from './amazon-listings.ts';
 export * from './catalog.ts';
 export * from './catalog-bulk.ts';
 export * from './catalog-bundles.ts';
@@ -129,6 +134,7 @@ export * from './catalog-packaging.ts';
 export * from './catalog-query.ts';
 export * from './catalog-schema.ts';
 export * from './catalog-variants.ts';
+export * from './channel-profit.ts';
 export * from './channels.ts';
 export * from './imports.ts';
 export * from './inventory.ts';

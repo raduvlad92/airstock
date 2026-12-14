@@ -1,0 +1,710 @@
+{
+  "/api/v1/shops/{shopId}/channels/products/{productId}": {
+    "get": {
+      "operationId": "channels.product",
+      "summary": "One product on every sales channel: listings, fees, and profit per storefront",
+      "description": "Use this for one product across channels: per storefront, its revenue, fees by type, refunds, VAT, cost, and profit (with costs.read); and per Amazon marketplace of each connected seller account, its listings with price, quantity, shipping template, fulfillment, issues, and Amazon’s fee estimate, the shipping templates to choose from, and recent listing changes asked for in Airstock.",
+      "x-permission": "catalog.read",
+      "x-connection-scope": "catalog:read",
+      "x-audit-action": "channels.product.read",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "productId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "days",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "product": {
+                    "type": "object",
+                    "properties": {
+                      "productId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "thumbnail": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "variants": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "variantId": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "sku": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "variantId",
+                            "sku",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "productId",
+                      "name",
+                      "thumbnail",
+                      "variants"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "totals": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "units": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "revenue": {
+                            "type": "string",
+                            "description": "What buyers paid for items and shipping, tax included."
+                          },
+                          "refunds": {
+                            "type": "string",
+                            "description": "Given back to buyers (negative)."
+                          },
+                          "vat": {
+                            "type": "string",
+                            "description": "VAT in what buyers paid, less the VAT of refunds."
+                          },
+                          "fees": {
+                            "type": "string",
+                            "description": "Fees the channel charged, as posted (negative)."
+                          },
+                          "feesEstimated": {
+                            "type": "string",
+                            "description": "Fees of orders the channel has not posted yet, from its estimate (negative)."
+                          },
+                          "reimbursements": {
+                            "type": "string",
+                            "description": "Paid back by the channel for lost or damaged stock."
+                          },
+                          "otherCosts": {
+                            "type": "string",
+                            "description": "Advertising and other channel costs (negative)."
+                          },
+                          "cost": {
+                            "type": "string",
+                            "description": "Cost of the units sold, at their moving average cost."
+                          },
+                          "profit": {
+                            "type": "string",
+                            "description": "Exact decimal as a string."
+                          },
+                          "margin": {
+                            "description": "Profit as a share of revenue after VAT and refunds.",
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "unitsWithoutCost": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Units sold whose variant has no cost; profit leaves their cost out."
+                          },
+                          "unconverted": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Amounts left out because no exchange rate was known for their currency."
+                          }
+                        },
+                        "required": [
+                          "units",
+                          "revenue",
+                          "refunds",
+                          "vat",
+                          "fees",
+                          "feesEstimated",
+                          "reimbursements",
+                          "otherCosts",
+                          "cost",
+                          "profit",
+                          "margin",
+                          "unitsWithoutCost",
+                          "unconverted"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Null without costs.read."
+                  },
+                  "storefronts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "shopify",
+                            "amazon"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "numbers": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "units": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "revenue": {
+                                  "type": "string",
+                                  "description": "What buyers paid for items and shipping, tax included."
+                                },
+                                "refunds": {
+                                  "type": "string",
+                                  "description": "Given back to buyers (negative)."
+                                },
+                                "vat": {
+                                  "type": "string",
+                                  "description": "VAT in what buyers paid, less the VAT of refunds."
+                                },
+                                "fees": {
+                                  "type": "string",
+                                  "description": "Fees the channel charged, as posted (negative)."
+                                },
+                                "feesEstimated": {
+                                  "type": "string",
+                                  "description": "Fees of orders the channel has not posted yet, from its estimate (negative)."
+                                },
+                                "reimbursements": {
+                                  "type": "string",
+                                  "description": "Paid back by the channel for lost or damaged stock."
+                                },
+                                "otherCosts": {
+                                  "type": "string",
+                                  "description": "Advertising and other channel costs (negative)."
+                                },
+                                "cost": {
+                                  "type": "string",
+                                  "description": "Cost of the units sold, at their moving average cost."
+                                },
+                                "profit": {
+                                  "type": "string",
+                                  "description": "Exact decimal as a string."
+                                },
+                                "margin": {
+                                  "description": "Profit as a share of revenue after VAT and refunds.",
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "unitsWithoutCost": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991,
+                                  "description": "Units sold whose variant has no cost; profit leaves their cost out."
+                                },
+                                "unconverted": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991,
+                                  "description": "Amounts left out because no exchange rate was known for their currency."
+                                }
+                              },
+                              "required": [
+                                "units",
+                                "revenue",
+                                "refunds",
+                                "vat",
+                                "fees",
+                                "feesEstimated",
+                                "reimbursements",
+                                "otherCosts",
+                                "cost",
+                                "profit",
+                                "margin",
+                                "unitsWithoutCost",
+                                "unconverted"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "feesByType": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "description": "Exact decimal as a string."
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "type",
+                              "amount"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "channel",
+                        "name",
+                        "numbers",
+                        "feesByType"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "amazon": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "connectionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "sellingPartnerId": {
+                          "type": "string"
+                        },
+                        "marketplaces": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "marketplaceId": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "currency": {
+                                "type": "string"
+                              },
+                              "listings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "sku": {
+                                      "type": "string"
+                                    },
+                                    "asin": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "title": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "status": {
+                                      "type": "string",
+                                      "enum": [
+                                        "active",
+                                        "inactive",
+                                        "draft",
+                                        "archived"
+                                      ]
+                                    },
+                                    "price": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "description": "Exact decimal as a string."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "currency": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "url": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "productType": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "condition": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "fulfillment": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "channel",
+                                            "merchant"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "quantity": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "shippingTemplateId": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "shippingTemplateName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "issues": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "severity": {
+                                            "type": "string"
+                                          },
+                                          "message": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "severity",
+                                          "message"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "feeEstimate": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "price": {
+                                              "type": "string",
+                                              "description": "Exact decimal as a string."
+                                            },
+                                            "currency": {
+                                              "type": "string"
+                                            },
+                                            "total": {
+                                              "type": "string",
+                                              "description": "Exact decimal as a string."
+                                            },
+                                            "fees": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "type": {
+                                                    "type": "string"
+                                                  },
+                                                  "amount": {
+                                                    "type": "string",
+                                                    "description": "Exact decimal as a string."
+                                                  }
+                                                },
+                                                "required": [
+                                                  "type",
+                                                  "amount"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "estimatedAt": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "price",
+                                            "currency",
+                                            "total",
+                                            "fees",
+                                            "estimatedAt"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "Amazon’s fees for one unit at the listing price."
+                                    },
+                                    "refreshedAt": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "sku",
+                                    "asin",
+                                    "title",
+                                    "status",
+                                    "price",
+                                    "currency",
+                                    "url",
+                                    "productType",
+                                    "condition",
+                                    "fulfillment",
+                                    "quantity",
+                                    "shippingTemplateId",
+                                    "shippingTemplateName",
+                                    "issues",
+                                    "feeEstimate",
+                                    "refreshedAt"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "shippingTemplates": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "marketplaceId",
+                              "name",
+                              "currency",
+                              "listings",
+                              "shippingTemplates"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "connectionId",
+                        "sellingPartnerId",
+                        "marketplaces"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "changes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "changeId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "connectionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "marketplaceId": {
+                          "type": "string"
+                        },
+                        "sku": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "update",
+                            "offer"
+                          ]
+                        },
+                        "changes": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "accepted",
+                            "invalid",
+                            "failed"
+                          ]
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "severity": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "severity",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "changeId",
+                        "connectionId",
+                        "marketplaceId",
+                        "sku",
+                        "kind",
+                        "changes",
+                        "status",
+                        "issues",
+                        "error",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "product",
+                  "currency",
+                  "totals",
+                  "storefronts",
+                  "amazon",
+                  "changes"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

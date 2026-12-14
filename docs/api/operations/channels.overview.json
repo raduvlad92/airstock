@@ -167,13 +167,21 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "warning": {
+                                  "description": "Parts the last read skipped, such as fees when the app lacks the finance role.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
                                 "status",
                                 "requestedAt",
                                 "finishedAt",
-                                "lastError"
+                                "lastError",
+                                "warning"
                               ],
                               "additionalProperties": false
                             },
@@ -238,7 +246,7 @@
                                 ],
                                 "additionalProperties": false
                               },
-                              "description": "What buyers paid in the period, after discounts, before tax."
+                              "description": "What buyers paid in the period, after discounts, with shipping left out."
                             }
                           },
                           "required": [

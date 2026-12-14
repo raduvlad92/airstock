@@ -1,0 +1,152 @@
+{
+  "/api/v1/shops/{shopId}/amazon/listings": {
+    "post": {
+      "operationId": "amazon.listings.update",
+      "summary": "Change an Amazon listing in one or more marketplaces, or list it in a new one",
+      "description": "Changes one seller SKU in the marketplaces given: price, quantity (for listings the seller ships), shipping template, and title. For a marketplace where the SKU is not listed yet, it is listed there as an offer on the same Amazon product (ASIN), copied from a marketplace where it is listed: a price is needed, and a quantity when the seller ships it. Amazon applies accepted changes within about 15 minutes; channels.product shows each change’s status and Amazon’s reasons when it refuses one.",
+      "x-permission": "catalog.write",
+      "x-connection-scope": "catalog:write",
+      "x-audit-action": "amazon.listings.update_requested",
+      "parameters": [
+        {
+          "name": "shopId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "description": "Unique per command. Retrying with the same key within 7 days returns the original result without repeating the effect. After 7 days the key is forgotten, and a request with it runs as a new one.",
+          "schema": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "connectionId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "sku": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "marketplaces": {
+                  "minItems": 1,
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "marketplaceId": {
+                        "type": "string",
+                        "pattern": "^[A-Z0-9]{6,20}$"
+                      },
+                      "price": {
+                        "description": "In the marketplace’s currency, VAT included as Amazon shows.",
+                        "type": "string",
+                        "pattern": "^\\d{1,9}(\\.\\d{1,2})?$"
+                      },
+                      "quantity": {
+                        "description": "Units offered, for listings the seller ships (not Amazon FBA).",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      "shippingTemplateId": {
+                        "description": "One of the marketplace’s shipping templates (channels.product lists them).",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "marketplaceId"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "connectionId",
+                "sku",
+                "marketplaces"
+              ]
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "changes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "changeId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "marketplaceId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "update",
+                            "offer"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "const": "queued"
+                        }
+                      },
+                      "required": [
+                        "changeId",
+                        "marketplaceId",
+                        "kind",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "changes"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "default": {
+          "$ref": "#/components/responses/Problem"
+        }
+      }
+    }
+  }
+}

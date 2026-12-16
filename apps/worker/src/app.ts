@@ -17,6 +17,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { mountAmazon } from './amazon.ts';
 import { mountFileRoutes } from './files.ts';
+import { notFoundPage } from './home.ts';
 import { type McpAuthConfig, mountMcp } from './mcp.ts';
 import { isUploadRequest, type MediaConfig, mountMedia } from './media.ts';
 import { mountPurchasingRoutes } from './purchasing.ts';
@@ -227,7 +228,15 @@ export function createApp(deps: AppDeps) {
   mountAmazon(app, deps);
   mountScanTest(app, deps);
 
-  app.notFound((c) => problem(errors.notFound('Route'), c.get('requestId') ?? uuidv7()));
+  app.notFound((c) => {
+    // A person following a bad link gets a page; API clients keep the problem document.
+    const page =
+      (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+      (c.req.header('accept') ?? '').includes('text/html') &&
+      !c.req.path.startsWith('/api/');
+    if (page) return notFoundPage();
+    return problem(errors.notFound('Route'), c.get('requestId') ?? uuidv7());
+  });
   app.onError((error, c) => {
     const requestId = c.get('requestId') ?? uuidv7();
     if (error instanceof AppError) return problem(error, requestId);

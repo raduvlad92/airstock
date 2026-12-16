@@ -110,6 +110,7 @@ header.site {
   display: flex;
   align-items: center;
   gap: 0.625rem;
+  padding: 0.4375rem 0;
   font-weight: 700;
   font-size: 1.1875rem;
   letter-spacing: -0.01em;
@@ -138,7 +139,7 @@ header.site {
 }
 
 .signin {
-  padding: 0.5rem 1rem;
+  padding: 0.625rem 1.125rem;
   border: 1px solid rgb(255 255 255 / 0.35);
   border-radius: 999px;
   font-size: 0.9375rem;
@@ -148,6 +149,11 @@ header.site {
 
 .signin:hover {
   background: rgb(255 255 255 / 0.1);
+}
+
+/* No section links (the not-found page): sign in still sits on the right. */
+.mark + .signin {
+  margin-left: auto;
 }
 
 /* Hero ---------------------------------------------------------------------------------------- */
@@ -217,6 +223,8 @@ header.site {
 }
 
 .quiet {
+  display: inline-block;
+  padding: 0.75rem 0;
   color: var(--on-forest);
   font-weight: 600;
   text-underline-offset: 0.25em;
@@ -601,8 +609,9 @@ main > section.closing {
 footer.site {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.75rem;
-  padding: 1.5rem max(var(--gutter), calc((100% - var(--wrap)) / 2));
+  align-items: center;
+  gap: 0 1.75rem;
+  padding: 0.75rem max(var(--gutter), calc((100% - var(--wrap)) / 2));
   background: var(--forest);
   border-top: 1px solid rgb(255 255 255 / 0.12);
   color: var(--on-forest-muted);
@@ -616,7 +625,22 @@ footer.site span {
 }
 
 footer.site a {
+  display: inline-block;
+  padding: 0.75rem 0;
   text-underline-offset: 0.2em;
+}
+
+/* The page for an address that matches nothing: the hero alone, all green. */
+.hero.missing {
+  /* The rest of the screen below the header. */
+  min-height: calc(100svh - 5.375rem);
+  padding-bottom: clamp(3rem, 8vw, 6rem);
+  background: var(--forest);
+}
+
+.missing h1 {
+  max-width: 18ch;
+  margin-bottom: 1.5rem;
 }
 
 /* Narrow screens ------------------------------------------------------------------------------ */
@@ -678,8 +702,9 @@ footer.site a {
   }
 
   .chrome span {
-    font-size: 0.625rem;
-    padding: 0 0.625rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    padding: 0.0625rem 0.625rem;
   }
 
   .phone {

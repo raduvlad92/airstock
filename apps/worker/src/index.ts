@@ -121,6 +121,16 @@ function webConfigFromEnv(env: Env): WebConfig | null {
     }),
     authkitOrigin: new URL(env.MCP_AUTHORIZATION_SERVER).origin,
     grantClaim: env.MCP_GRANT_CLAIM ?? 'grant_id',
+    // Invite-only unless SIGNUP_MODE is `open` (ADR 0041).
+    signup: env.SIGNUP_MODE === 'open' ? 'open' : 'invite',
+    admins: (env.PLATFORM_ADMINS ?? '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.includes('@')),
+    email:
+      env.RESEND_API_KEY && env.EMAIL_FROM
+        ? resendSender({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM })
+        : null,
   };
 }
 

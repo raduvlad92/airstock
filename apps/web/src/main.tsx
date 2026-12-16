@@ -39,6 +39,7 @@ createRoot(root).render(
           root.dataset.amazon === 'app' || root.dataset.amazon === 'own'
             ? root.dataset.amazon
             : 'off',
+        admin: root.dataset.admin === '1',
       }}
     >
       <QueryClientProvider client={queryClient}>

@@ -1,4 +1,17 @@
 export {
+  type AccessListEntry,
+  accessInviteEmail,
+  accessList,
+  accessRequestAdminEmail,
+  accessRequestedEmail,
+  type InviteOutcome,
+  inviteToAirstock,
+  markAccessEmailSent,
+  type SignInOutcome,
+  type SignupMode,
+  signInOrRequestAccess,
+} from './access.ts';
+export {
   ensureUser,
   sessionCaller,
   shopifyConnectorCaller,

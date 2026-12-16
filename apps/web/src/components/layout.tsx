@@ -7,7 +7,7 @@ import { ErrorNotice, Loading } from './ui.tsx';
 
 /** Top bar for every page: brand, shop switcher, and the signed-in user. */
 export function RootLayout() {
-  const { email } = useAppInfo();
+  const { email, admin } = useAppInfo();
   const scanning = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === '/scan') });
   // The scanning app is full screen on the phone, with its own header.
   if (scanning) return <Outlet />;
@@ -21,6 +21,11 @@ export function RootLayout() {
         <span className="env-pill">staging</span>
         <ShopSwitcher />
         <div className="topbar-end">
+          {admin ? (
+            <a href="/admin/access" className="topbar-link">
+              Access list
+            </a>
+          ) : null}
           <span className="muted user-email">{email}</span>
           <form method="post" action="/auth/logout">
             <button type="submit" className="ghost small">

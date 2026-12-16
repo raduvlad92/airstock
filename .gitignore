@@ -30,3 +30,5 @@ playwright-report/
 
 # Shopify CLI project cache
 config/shopify/.shopify/
+# Screenshots and demo data for the home page (apps/web/home-shots).
+apps/web/home-shots/out/

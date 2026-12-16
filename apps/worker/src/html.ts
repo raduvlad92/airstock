@@ -223,17 +223,6 @@ export function connectPage(input: {
   });
 }
 
-export function landingPage(): Response {
-  return page(
-    'Inventory you can trust',
-    html`<section class="card narrow">
-  <h1>Airstock</h1>
-  <p>Stock across shops, warehouses, and partners, with every change recorded. This is the staging environment.</p>
-  <a class="button" href="/auth/login">Sign in</a>
-</section>`,
-  );
-}
-
 /**
  * The dashboard shell (ADR 0010): the React app at /app, built by apps/web into the Worker's
  * static assets. The page carries no shop data, only who is signed in; everything else comes

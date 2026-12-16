@@ -1,21 +1,24 @@
 // Screenshots for the home page (apps/worker/public/assets/home), taken from the real app with a
 // fictional demo shop, Linden & Oak: twelve homeware products with pictures, two warehouses,
-// suppliers, stock, Shopify-style orders and three low-stock alerts.
+// suppliers, stock, three low-stock alerts, and a Shopify store and Amazon.de/.fr/.it account
+// with 30 days of listings, orders, fees and refunds (demo-channels.mjs).
 //
 // From apps/web, with PostgreSQL for the e2e server (TEST_DATABASE_URL) and `pnpm build` done:
-//   E2E_PORT=4391 node --import tsx e2e/server.ts &   # fresh database on every start
+//   E2E_PORT=4391 E2E_DEMO_CHANNELS=home-shots/demo-channels.mjs node --import tsx e2e/server.ts &
 //   node home-shots/scene.mjs                         # fake camera feed: a mug with a barcode
-//   node home-shots/seed.mjs 4391                     # seed, then screenshots into home-shots/out
+//   node home-shots/seed.mjs 4391                     # seed, connect channels, screenshots
 //   node home-shots/share.mjs                         # the 1200x630 link preview
 //   node home-shots/check.mjs 4391                    # the home page at 1440 and 390 px, light and dark
 // Then encode the ones the page uses (from the repo root, O=apps/web/home-shots/out,
 // D=apps/worker/public/assets/home):
-//   cwebp -q 82 -resize 1920 0 $O/gallery.png -o $D/catalog-1920.webp
-//   cwebp -q 80 -resize 1000 0 $O/gallery.png -o $D/catalog-1000.webp
+//   cwebp -q 82 -sharp_yuv -resize 1920 0 $O/channels.png -o $D/channels-1920.webp
+//   cwebp -q 80 -sharp_yuv -resize 1000 0 $O/channels.png -o $D/channels-1000.webp
+//   cwebp -q 84 -sharp_yuv -resize 600 0 $O/phone-profit.png -o $D/profit-600.webp
+//   cwebp -q 84 -sharp_yuv -crop 548 32 1784 1540 -resize 1600 0 $O/channels-product.png -o $D/product-1600.webp
+//   cwebp -q 84 -sharp_yuv -crop 548 32 1784 1540 -resize 900 0 $O/channels-product.png -o $D/product-900.webp
 //   cwebp -q 84 -resize 600 0 $O/phone-camera.png -o $D/scan-600.webp
-//   cwebp -q 84 -crop 0 0 2880 880 -resize 1600 0 $O/alerts.png -o $D/alerts-1600.webp
-//   cwebp -q 84 -crop 680 400 2120 1040 -resize 900 0 $O/alerts.png -o $D/alerts-900.webp
-// Usage: node home-shots/seed.mjs <port> [outDir] [seed|shots|all]; ONLY=gallery,alerts limits shots.
+// Usage: node home-shots/seed.mjs <port> [outDir] [seed|channels|shots|all]; ONLY=channels,grid
+// limits the shots. The server must start with E2E_DEMO_CHANNELS for the channel data.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
@@ -503,6 +506,14 @@ async function seed() {
     }
     // Pictures: one for the product, and one per variant when the variants differ in colour.
     if (p.variants && p.variantColors) {
+      await upload(
+        page,
+        shopId,
+        productId,
+        picture(p.kind, p.variantColors[0], p.bg),
+        `${p.key}.jpg`,
+        {},
+      );
       for (const [i, v] of variantIds.entries()) {
         await upload(
           page,
@@ -617,11 +628,113 @@ async function seed() {
   await context.close();
 }
 
+// The Shopify store and Amazon.de account from demo-channels.mjs, connected the way a seller
+// would: Shopify through the e2e shortcut, Amazon through the dashboard form.
+async function channels() {
+  const { shopId } = JSON.parse(readFileSync(statePath, 'utf8'));
+  const context = await newContext({ width: 1440, height: 900 }, 1);
+  const page = await context.newPage();
+  const seeded = await (
+    await page.request.get(`${base}/__e2e/shopify-channel?shopId=${shopId}`)
+  ).json();
+  console.log('shopify', seeded.domain);
+  await page.goto(`${base}/app/shops/${shopId}/channels`);
+  const connect = page.getByRole('region', { name: 'Connect Amazon' });
+  await connect.getByLabel('Marketplace').selectOption('A1PA6795UKMFR9');
+  await connect.getByLabel('Seller ID (Merchant Token)').fill('A2LINDENOAK');
+  await connect.getByLabel('LWA client ID').fill('amzn1.application-oa2-client.demo');
+  await connect.getByLabel('LWA client secret').fill('e2e-secret');
+  await connect.getByLabel('Refresh token').fill('Atzr|e2e');
+  await connect.getByRole('button', { name: 'Connect Amazon' }).click();
+  await page.getByRole('region', { name: 'Amazon.de' }).waitFor({ timeout: 30000 });
+  await page.getByRole('region', { name: 'Connect Amazon' }).waitFor({ state: 'detached' });
+  console.log('amazon connected');
+  await context.close();
+}
+
 async function shots() {
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
   const { shopId } = state;
   const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
   const specs = [
+    { name: 'channels', path: '/channels', w: 1440, h: 900 },
+    {
+      name: 'channels-profit',
+      path: '/channels',
+      w: 1440,
+      h: 900,
+      act: async (page) => page.getByRole('tab', { name: 'Profit' }).click(),
+    },
+    {
+      name: 'channels-orders',
+      path: '/channels',
+      w: 1440,
+      h: 900,
+      act: async (page) => page.getByRole('tab', { name: 'Orders' }).click(),
+    },
+    { name: 'channels-full', path: '/channels', w: 1440, h: 900, full: true },
+    {
+      name: 'channels-profit-full',
+      path: '/channels',
+      w: 1440,
+      h: 900,
+      full: true,
+      act: async (page) => page.getByRole('tab', { name: 'Profit' }).click(),
+    },
+    {
+      name: 'channels-product',
+      path: '/channels',
+      w: 1440,
+      h: 900,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'Stoneware mug' }).click();
+        await page.getByRole('dialog', { name: 'Stoneware mug' }).waitFor();
+      },
+    },
+    { name: 'phone-channels', path: '/channels', w: 390, h: 844, scale: 3 },
+    {
+      name: 'phone-profit',
+      path: '/channels',
+      w: 390,
+      h: 844,
+      scale: 3,
+      act: async (page) => {
+        await page.getByRole('tab', { name: 'Profit' }).click();
+        await page.getByRole('region', { name: 'Revenue' }).waitFor();
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(500);
+        // The tabs just under the sticky header, with the profit tiles below them.
+        await page.getByRole('tab', { name: 'Profit' }).evaluate((el) => {
+          el.scrollIntoView({ block: 'start' });
+          window.scrollBy(0, -96);
+        });
+      },
+    },
+    {
+      name: 'phone-orders',
+      path: '/channels',
+      w: 390,
+      h: 844,
+      scale: 3,
+      act: async (page) => {
+        await page.getByRole('tab', { name: 'Orders' }).click();
+        await page.getByRole('tab', { name: 'Orders' }).evaluate((el) => {
+          el.scrollIntoView({ block: 'start' });
+          window.scrollBy(0, -16);
+        });
+      },
+    },
+    {
+      name: 'phone-product',
+      path: '/channels',
+      w: 390,
+      h: 844,
+      scale: 3,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'Stoneware mug' }).click();
+        await page.getByRole('dialog', { name: 'Stoneware mug' }).waitFor();
+      },
+    },
     { name: 'grid', path: '/products', w: 1440, h: 900 },
     { name: 'grid-panel', path: `/products?item=${state.P.mug}`, w: 1440, h: 900 },
     {
@@ -707,7 +820,7 @@ async function shots() {
     }
     await page.addStyleTag({ content: '.env-pill{display:none!important}' });
     await page.waitForTimeout(1200);
-    await page.screenshot({ path: `${out}/${spec.name}.png` });
+    await page.screenshot({ path: `${out}/${spec.name}.png`, fullPage: Boolean(spec.full) });
     console.log('shot', spec.name);
     await context.close();
     if (camBrowser) await camBrowser.close();
@@ -716,6 +829,7 @@ async function shots() {
 
 try {
   if (mode === 'seed' || mode === 'all') await seed();
+  if (mode === 'channels' || mode === 'seed' || mode === 'all') await channels();
   if (mode === 'shots' || mode === 'all') await shots();
 } finally {
   await browser.close();

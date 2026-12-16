@@ -150,7 +150,7 @@ describe('sealed cookies', () => {
     expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(res.headers.get('cache-control')).toBe('no-store');
     const page = await res.text();
-    expect(page).toContain('Know what you have, where it is, and what you can still sell.');
+    expect(page).toContain('See what every product earns on Shopify and Amazon.');
     expect(page).toContain('href="/auth/login"');
     expect(page).toContain(`content="${PUBLIC_URL}/assets/home/share.png"`);
     // Every picture the page names is in the Worker's static assets.

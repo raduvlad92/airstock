@@ -144,6 +144,22 @@ describe('sealed cookies', () => {
     expect(await res.text()).toContain('<meta name="referrer" content="same-origin">');
   });
 
+  it('shows browsers a page for an unknown address, and API clients a problem document', async () => {
+    const html = { accept: 'text/html,application/xhtml+xml' };
+    const page = await t.app.request('/nope', { headers: html });
+    expect(page.status).toBe(404);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(page.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(await page.text()).toContain('There is no page at this address.');
+
+    const api = await t.app.request('/nope');
+    expect(api.status).toBe(404);
+    expect(((await api.json()) as { code: string }).code).toBe('not_found');
+    // Under /api/ even a browser gets the problem document.
+    const underApi = await t.app.request('/api/v1/nope', { headers: html });
+    expect(underApi.headers.get('content-type')).toContain('application/problem+json');
+  });
+
   it('shows visitors the home page and sends signed-in people to the dashboard', async () => {
     const res = await t.app.request('/');
     expect(res.status).toBe(200);

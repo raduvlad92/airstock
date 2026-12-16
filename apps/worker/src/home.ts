@@ -75,6 +75,15 @@ const PROMPTS = [
   'Receive 24 sage mugs onto shelf A1 from today’s delivery.',
 ];
 
+const HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'content-security-policy': contentSecurityPolicy(),
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+  // Not cached: the same address sends signed-in visitors to /app.
+  'cache-control': 'no-store',
+};
+
 function signIn(label: string, extra = ''): SafeHtml {
   return html`<a class="cta${extra}" href="/auth/login">${label}</a>`;
 }
@@ -222,14 +231,41 @@ export function landingPage(publicUrl: string): Response {
 </footer>
 </body>
 </html>`;
-  return new Response(doc.value, {
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': contentSecurityPolicy(),
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'same-origin',
-      // Not cached: the same address sends signed-in visitors to /app.
-      'cache-control': 'no-store',
-    },
-  });
+  return new Response(doc.value, { headers: HEADERS });
+}
+
+/** What a browser gets for an address that matches no page, in the home page's look. */
+export function notFoundPage(): Response {
+  const doc = html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<meta name="robots" content="noindex">
+<title>Page not found · Airstock</title>
+<meta name="description" content="There is no Airstock page at this address.">
+<meta name="theme-color" content="#174a3a">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/home.css">
+</head>
+<body class="home">
+<header class="site">
+  <a class="mark" href="/" aria-label="Airstock home"><img src="/assets/icon.svg" alt="" width="28" height="28"><span>Airstock</span></a>
+  <a class="signin" href="/auth/login">Sign in</a>
+</header>
+<main id="main">
+<section class="hero missing" aria-labelledby="missing-title">
+  <h1 id="missing-title">There is no page at this address.</h1>
+  <p class="lede">The link may be old or mistyped. Start from the home page, or sign in to your shop.</p>
+  <div class="actions">
+    <a class="cta" href="/">Go to the home page</a>
+    <a class="quiet" href="/auth/login">Sign in</a>
+  </div>
+</section>
+</main>
+</body>
+</html>`;
+  return new Response(doc.value, { status: 404, headers: HEADERS });
 }

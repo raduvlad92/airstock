@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { sweepUnboundConnectionGrants, uuidv7 } from '@airstock/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ownerQuery } from '../../../test/helpers.ts';
@@ -141,6 +142,37 @@ describe('sealed cookies', () => {
     // would be refused by the Origin check.
     expect(res.headers.get('referrer-policy')).toBe('same-origin');
     expect(await res.text()).toContain('<meta name="referrer" content="same-origin">');
+  });
+
+  it('shows visitors the home page and sends signed-in people to the dashboard', async () => {
+    const res = await t.app.request('/');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const page = await res.text();
+    expect(page).toContain('See what every product earns on Shopify and Amazon.');
+    expect(page).toContain('href="/auth/login"');
+    expect(page).toContain(`content="${PUBLIC_URL}/assets/home/share.png"`);
+    // Every picture the page names is in the Worker's static assets.
+    const files = [...page.matchAll(/\/assets\/home\/[\w.-]+/g)].map((m) => m[0]);
+    expect(files.length).toBeGreaterThan(4);
+    for (const file of new Set(files)) {
+      expect(existsSync(new URL(`../public${file}`, import.meta.url)), file).toBe(true);
+    }
+    expect(existsSync(new URL('../public/assets/home.css', import.meta.url))).toBe(true);
+
+    const exp = Math.floor(Date.now() / 1000) + 600;
+    const value = await seal('test-session-secret-0123456789abcdef', 'session', {
+      uid: uuidv7(),
+      wid: 'user_home',
+      email: 'home@example.test',
+      exp,
+    });
+    const signedIn = await t.app.request('/', {
+      headers: { cookie: `__Host-airstock_session=${value}` },
+    });
+    expect(signedIn.status).toBe(302);
+    expect(signedIn.headers.get('location')).toBe('/app');
   });
 
   it('keeps sign-in redirects on this site', () => {

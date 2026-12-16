@@ -15,13 +15,13 @@ import {
 import type { Context, Hono } from 'hono';
 import { amazonMode } from './amazon.ts';
 import { type AppDeps, type AppEnv, problem } from './app.ts';
+import { landingPage } from './home.ts';
 import {
   APP_ASSETS,
   appShellPage,
   connectPage,
   emailVerificationPage,
   invitationPage,
-  landingPage,
   magicCodePage,
   messagePage,
   type ScopeChoice,
@@ -206,7 +206,9 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
     logger: deps.logger,
   });
 
-  app.get('/', async (c) => ((await readSession(c, config)) ? c.redirect('/app') : landingPage()));
+  app.get('/', async (c) =>
+    (await readSession(c, config)) ? c.redirect('/app') : landingPage(config.publicUrl),
+  );
 
   app.get('/auth/login', (c) => signInPage(safeReturnTo(c.req.query('return_to'))));
 

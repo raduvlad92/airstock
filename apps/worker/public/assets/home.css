@@ -1,0 +1,697 @@
+/* The public home page (apps/worker/src/home.ts). The dashboard's colours, a deeper green hero. */
+
+:root {
+  --forest: #174a3a;
+  --brand: #1f5f4a;
+  --leaf: #a9dcc2;
+  --on-forest: #f3f7f4;
+  --on-forest-muted: #c3d6cc;
+  --paper: #f6f5f2;
+  --surface: #ffffff;
+  --ink: #1d1c1a;
+  --muted: #5f5c56;
+  --line: #e2dfd8;
+  --mint: #e3efe8;
+  --bezel: #23221f;
+  --shadow: 8 30 22;
+  --wrap: 72rem;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #151514;
+    --surface: #1f1f1d;
+    --ink: #ecebe7;
+    --muted: #a8a59e;
+    --line: #34332f;
+    --mint: #1c2b24;
+    --brand: #5fb393;
+    --shadow: 0 0 0;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body.home {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    1.0625rem / 1.6 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--leaf);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -3rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 0.5rem;
+  z-index: 10;
+}
+
+.skip:focus {
+  top: 1rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Header, on the green ------------------------------------------------------------------------ */
+
+header.site {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  padding: 1.25rem max(var(--gutter), calc((100% - var(--wrap)) / 2));
+  background: var(--forest);
+  color: var(--on-forest);
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-weight: 700;
+  font-size: 1.1875rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.mark img {
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
+}
+
+.nav {
+  display: flex;
+  gap: 1.75rem;
+  margin-left: auto;
+}
+
+.nav a {
+  color: var(--on-forest-muted);
+  text-decoration: none;
+  font-size: 0.9375rem;
+}
+
+.nav a:hover {
+  color: var(--on-forest);
+}
+
+.signin {
+  padding: 0.5rem 1rem;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.signin:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+/* Hero ---------------------------------------------------------------------------------------- */
+
+.hero {
+  --tail: clamp(7rem, 22vw, 17rem);
+  padding: clamp(2rem, 4.5vw, 3.75rem) max(var(--gutter), calc((100% - var(--wrap)) / 2)) 0;
+  background: linear-gradient(
+    to bottom,
+    var(--forest) calc(100% - var(--tail)),
+    var(--paper) calc(100% - var(--tail))
+  );
+  color: var(--on-forest);
+}
+
+.hero-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template-areas:
+    "title lede"
+    "title actions"
+    "title fine";
+  column-gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: end;
+}
+
+.hero h1 {
+  grid-area: title;
+  margin: 0;
+  max-width: 15ch;
+  font-size: clamp(2.375rem, 5.4vw, 4.5rem);
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+  font-weight: 750;
+  text-wrap: balance;
+}
+
+.lede {
+  grid-area: lede;
+  margin: 0 0 1.5rem;
+  max-width: 34rem;
+  color: var(--on-forest-muted);
+  font-size: 1.125rem;
+}
+
+.actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+}
+
+.cta {
+  display: inline-block;
+  padding: 0.8125rem 1.5rem;
+  border-radius: 999px;
+  background: var(--on-forest);
+  color: var(--forest);
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.2);
+}
+
+.cta:hover {
+  background: #ffffff;
+}
+
+.quiet {
+  color: var(--on-forest);
+  font-weight: 600;
+  text-underline-offset: 0.25em;
+  text-decoration-color: rgb(255 255 255 / 0.4);
+}
+
+.hero .fine {
+  grid-area: fine;
+  margin: 1rem 0 0;
+  color: var(--on-forest-muted);
+  font-size: 0.875rem;
+}
+
+/* The screenshots: the dashboard in a browser window, the scanner on a phone in front of it. */
+.stage {
+  position: relative;
+  max-width: 70rem;
+  margin: clamp(2.5rem, 5vw, 3.75rem) auto 0;
+  padding-right: clamp(3rem, 11vw, 8.5rem);
+}
+
+.stage figure {
+  margin: 0;
+}
+
+.browser {
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px rgb(var(--shadow) / 0.12),
+    0 40px 90px -30px rgb(var(--shadow) / 0.6);
+}
+
+.chrome {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  background: #ebe9e4;
+  border-bottom: 1px solid #dcd9d2;
+}
+
+.chrome i {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border-radius: 50%;
+  background: #d3cfc7;
+}
+
+.chrome span {
+  margin: 0 auto;
+  padding: 0.125rem 1.25rem;
+  border-radius: 999px;
+  background: #f6f5f2;
+  color: #6b6862;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.browser img {
+  width: 100%;
+}
+
+.phone {
+  position: absolute;
+  right: 0;
+  bottom: clamp(-3.5rem, -4vw, -1rem);
+  width: clamp(7.5rem, 25%, 15.5rem);
+  padding: clamp(0.3rem, 0.8vw, 0.5625rem);
+  border-radius: clamp(1.25rem, 3.4vw, 2.375rem);
+  background: var(--bezel);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08) inset,
+    0 30px 70px -20px rgb(8 30 22 / 0.7);
+  animation: rise 700ms 250ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.phone img {
+  border-radius: clamp(0.95rem, 2.7vw, 1.875rem);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .phone {
+    animation: none;
+  }
+}
+
+/* Sections ------------------------------------------------------------------------------------ */
+
+main > section:not(.hero) {
+  max-width: calc(var(--wrap) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: clamp(4rem, 9vw, 7rem) var(--gutter) 0;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.75rem, 3.4vw, 2.625rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-weight: 720;
+  text-wrap: balance;
+}
+
+h3 {
+  margin: 0 0 0.375rem;
+  font-size: 1.125rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+}
+
+.intro {
+  max-width: 38rem;
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+
+main > section.how {
+  padding-top: clamp(6rem, 12vw, 9.5rem);
+}
+
+.steps {
+  counter-reset: step;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem clamp(2rem, 5vw, 4.5rem);
+  margin: 3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-content: start;
+  column-gap: 1rem;
+}
+
+.steps li::before {
+  content: counter(step);
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--brand);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps p {
+  color: var(--muted);
+  max-width: 34rem;
+}
+
+/* One product across storefronts: the copy beside the opened product. */
+main > section.product {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: center;
+}
+
+.product-copy {
+  display: grid;
+  gap: 1rem;
+}
+
+.product-copy h2 {
+  margin: 0;
+}
+
+.product-copy p {
+  max-width: 30rem;
+  color: var(--muted);
+}
+
+.shot {
+  margin: 0;
+}
+
+.shot img {
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 30px 70px -36px rgb(var(--shadow) / 0.5);
+}
+
+/* Stock: the list beside the phone scanner. */
+main > section.stock {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: center;
+}
+
+.points {
+  display: grid;
+  gap: 1rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.points li {
+  position: relative;
+  max-width: 36rem;
+  padding-left: 1.75rem;
+}
+
+.points li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 3px;
+  background: var(--brand);
+}
+
+.handset {
+  justify-self: center;
+  width: min(100%, 16.5rem);
+  margin: 0;
+  padding: 0.5625rem;
+  border-radius: 2.375rem;
+  background: var(--bezel);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08) inset,
+    0 30px 70px -24px rgb(var(--shadow) / 0.55);
+}
+
+.handset img {
+  border-radius: 1.875rem;
+}
+
+/* Who it is for: the heading stays in view while the list scrolls past. */
+.who {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: start;
+}
+
+.who h2 {
+  position: sticky;
+  top: 2rem;
+  max-width: 13ch;
+}
+
+.audiences {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.audiences > div {
+  padding: 1.375rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.audiences dt {
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: -0.01em;
+}
+
+.audiences dd {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  max-width: 36rem;
+}
+
+/* ChatGPT */
+main > section.ai {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: center;
+}
+
+.ai-copy p {
+  color: var(--muted);
+  max-width: 32rem;
+}
+
+.ai-copy .fine {
+  margin-top: 1rem;
+  font-size: 0.9375rem;
+}
+
+.prompts {
+  display: grid;
+  gap: 0.875rem;
+  margin: 0;
+  padding: clamp(1.5rem, 3vw, 2.25rem);
+  list-style: none;
+  border-radius: 1.25rem;
+  background: var(--mint);
+}
+
+.prompts li {
+  justify-self: end;
+  max-width: 88%;
+  padding: 0.75rem 1.125rem;
+  border-radius: 1.25rem 1.25rem 0.375rem 1.25rem;
+  background: var(--forest);
+  color: var(--on-forest);
+  line-height: 1.45;
+}
+
+.prompts li:nth-child(2) {
+  margin-right: 1.5rem;
+}
+
+/* Why it can be trusted */
+main > section.trust {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+}
+
+.trust > div {
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--brand);
+}
+
+.trust p {
+  color: var(--muted);
+}
+
+.trust a {
+  color: var(--brand);
+  text-underline-offset: 0.2em;
+}
+
+/* Closing call to action, back on the green */
+main > section.closing {
+  max-width: none;
+  margin-top: clamp(4.5rem, 10vw, 8rem);
+  padding: clamp(3.5rem, 8vw, 6rem) max(var(--gutter), calc((100% - var(--wrap)) / 2));
+  background: var(--forest);
+  color: var(--on-forest);
+}
+
+.closing h2 {
+  max-width: 18ch;
+}
+
+.closing p {
+  max-width: 34rem;
+  margin-bottom: 2rem;
+  color: var(--on-forest-muted);
+  font-size: 1.125rem;
+}
+
+footer.site {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  padding: 1.5rem max(var(--gutter), calc((100% - var(--wrap)) / 2));
+  background: var(--forest);
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  color: var(--on-forest-muted);
+  font-size: 0.875rem;
+}
+
+footer.site span {
+  margin-right: auto;
+  color: var(--on-forest);
+  font-weight: 600;
+}
+
+footer.site a {
+  text-underline-offset: 0.2em;
+}
+
+/* Narrow screens ------------------------------------------------------------------------------ */
+
+@media (max-width: 860px) {
+  .hero-copy {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "title"
+      "lede"
+      "actions"
+      "fine";
+  }
+
+  .hero h1 {
+    margin-bottom: 1.25rem;
+  }
+
+  .steps,
+  .who,
+  main > section.product,
+  main > section.stock,
+  main > section.ai,
+  main > section.trust {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .handset {
+    width: min(70%, 15rem);
+  }
+
+  .who h2 {
+    position: static;
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .nav {
+    display: none;
+  }
+
+  .signin {
+    margin-left: auto;
+  }
+
+  .stage {
+    padding-right: 2.25rem;
+  }
+
+  .chrome {
+    height: 1.5rem;
+    padding: 0 0.5rem;
+  }
+
+  .chrome i {
+    width: 0.4375rem;
+    height: 0.4375rem;
+  }
+
+  .chrome span {
+    font-size: 0.625rem;
+    padding: 0 0.625rem;
+  }
+
+  .phone {
+    width: 34%;
+    bottom: -2.25rem;
+  }
+
+  main > section.how {
+    padding-top: 5.5rem;
+  }
+
+  .prompts li:nth-child(2) {
+    margin-right: 0;
+  }
+}

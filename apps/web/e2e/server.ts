@@ -9,8 +9,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
-import { extname, join, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   type AmazonApi,
   AmazonApiError,
@@ -33,6 +33,7 @@ import {
   runExportJob,
   runImportJob,
   runReportExportJob,
+  saveFinanceLines,
   saveListings,
   saveSales,
   sessionCaller,
@@ -341,6 +342,25 @@ const e2eSeller: AmazonApi = {
     })),
   }),
 };
+/**
+ * Demo channel data for the home page's screenshots (apps/web/home-shots/demo-channels.mjs):
+ * E2E_DEMO_CHANNELS names a module whose Shopify store and Amazon account replace the test data
+ * above. The tests never set it.
+ */
+interface DemoChannels {
+  shopify: {
+    domain: string;
+    listings: Parameters<typeof saveListings>[3];
+    sales: Parameters<typeof saveSales>[3];
+    fees: Parameters<typeof saveFinanceLines>[3];
+  };
+  amazon: Partial<AmazonApi>;
+}
+const demoChannels = process.env.E2E_DEMO_CHANNELS
+  ? ((await import(pathToFileURL(resolve(process.env.E2E_DEMO_CHANNELS)).href)) as DemoChannels)
+  : null;
+if (demoChannels) Object.assign(e2eSeller, demoChannels.amazon);
+
 const amazon: AmazonConfig = {
   cipher: await TokenCipher.fromBase64('a1', Buffer.alloc(32, 9).toString('base64')),
   app: null,
@@ -502,7 +522,7 @@ async function shopifyChannel(shopId: string): Promise<unknown> {
   const owner = new pg.Client({ connectionString: ownerUrl.toString() });
   await owner.connect();
   const connectionId = uuidv7();
-  const domain = `e2e-${connectionId.slice(-8)}.myshopify.com`;
+  const domain = demoChannels?.shopify.domain ?? `e2e-${connectionId.slice(-8)}.myshopify.com`;
   try {
     const { rows } = await owner.query<{ id: string }>(
       `select id from memberships where shop_id = $1 and role = 'owner' limit 1`,
@@ -530,7 +550,7 @@ async function shopifyChannel(shopId: string): Promise<unknown> {
       tx,
       'shopify',
       connectionId,
-      [
+      demoChannels?.shopify.listings ?? [
         {
           externalId: '101',
           sku: 'E2E-SHIRT',
@@ -565,7 +585,7 @@ async function shopifyChannel(shopId: string): Promise<unknown> {
       tx,
       'shopify',
       connectionId,
-      [
+      demoChannels?.shopify.sales ?? [
         {
           externalLineId: '9001',
           externalOrderId: '5001',
@@ -580,6 +600,9 @@ async function shopifyChannel(shopId: string): Promise<unknown> {
       ],
       now,
     );
+    if (demoChannels) {
+      await saveFinanceLines(tx, 'shopify', connectionId, demoChannels.shopify.fees, now);
+    }
   });
   return { connectionId, domain };
 }

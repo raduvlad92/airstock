@@ -118,7 +118,23 @@ export function signInPage(returnTo: string, notice?: string): Response {
     <label>Email <input type="email" name="email" autocomplete="email" required maxlength="320"></label>
     <button type="submit">Email me a sign-in code</button>
   </form>
-  <p class="fine">No passwords: Airstock signs you in with Google, Microsoft, or a one-time code.</p>
+  <p class="fine">New to Airstock? It is invite-only for now. Sign in the same way to ask for access, and we will email you an invitation.</p>
+</section>`,
+  );
+}
+
+/**
+ * After signing in, someone without access (ADR 0041): their address is on the list and no
+ * account was created.
+ */
+export function waitingListPage(email: string): Response {
+  return page(
+    'You are on the list',
+    html`<section class="card narrow">
+  <h1>You are on the list</h1>
+  <p>Thanks for signing up. Airstock is invite-only for now.</p>
+  <p>We saved <strong>${email}</strong> and will email you an invitation soon. When it arrives, sign in the same way and you are in.</p>
+  <p class="fine">Wrong account? <a href="/auth/login">Sign in with another one</a>.</p>
 </section>`,
   );
 }
@@ -235,6 +251,8 @@ export function appShellPage(input: {
   mcpUrl: string;
   /** How Amazon connects here: Airstock's app, a seller's own app, or not at all (ADR 0039). */
   amazon?: 'app' | 'own' | 'off';
+  /** Shows the link to the access list (ADR 0041). */
+  admin?: boolean;
 }): Response {
   const doc = html`<!doctype html>
 <html lang="en">
@@ -253,7 +271,7 @@ export function appShellPage(input: {
 <script type="module" src="${APP_ASSETS}/app.js"></script>
 </head>
 <body>
-<div id="root" data-email="${input.email}" data-mcp-url="${input.mcpUrl}" data-amazon="${input.amazon ?? 'off'}"></div>
+<div id="root" data-email="${input.email}" data-mcp-url="${input.mcpUrl}" data-amazon="${input.amazon ?? 'off'}" data-admin="${input.admin ? '1' : '0'}"></div>
 <noscript><p>Airstock needs JavaScript. <a href="/auth/login">Sign in again</a> after enabling it.</p></noscript>
 </body>
 </html>`;
@@ -287,6 +305,157 @@ export function invitationPage(input: {
     <input type="hidden" name="csrf" value="${input.csrf}">
     <button type="submit">Accept invitation</button>
   </form>
+</section>`,
+  );
+}
+
+export const ACCESS_NOTICES = [
+  'invited',
+  'reinvited',
+  'has_access',
+  'no_email',
+  'email_failed',
+  'invalid',
+] as const;
+
+export interface AccessNotice {
+  kind: (typeof ACCESS_NOTICES)[number];
+  email: string;
+}
+
+export interface AccessRow {
+  id: string;
+  email: string;
+  displayName: string | null;
+  method: string | null;
+  status: 'waiting' | 'invited' | 'joined';
+  requestCount: number;
+  requestedAt: Date | null;
+  lastRequestedAt: Date | null;
+  invitedAt: Date | null;
+  invitedByEmail: string | null;
+  joinedAt: Date | null;
+}
+
+const METHOD_LABELS: Record<string, string> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  email_code: 'email code',
+};
+
+function day(value: Date | null): string {
+  if (!value) return '';
+  return new Date(value).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function noticeText(notice: AccessNotice): { text: string; error: boolean } {
+  switch (notice.kind) {
+    case 'invited':
+      return { text: `Invitation sent to ${notice.email}.`, error: false };
+    case 'reinvited':
+      return { text: `Invitation sent to ${notice.email} again.`, error: false };
+    case 'has_access':
+      return { text: `${notice.email} already has an account. Nothing was sent.`, error: false };
+    case 'no_email':
+      return {
+        text: `${notice.email} can now sign in, but email is not set up here, so nothing was sent. Send them the sign-in link yourself.`,
+        error: true,
+      };
+    case 'email_failed':
+      return {
+        text: `${notice.email} can now sign in, but the invitation email failed. Try Send again in a minute.`,
+        error: true,
+      };
+    case 'invalid':
+      return { text: 'Enter a valid email address.', error: true };
+  }
+}
+
+/** The admins' access list (ADR 0041): people waiting, invited, and joined. */
+export function accessListPage(input: {
+  entries: AccessRow[];
+  csrf: string;
+  email: string;
+  emailEnabled: boolean;
+  notice?: AccessNotice;
+}): Response {
+  const groups = {
+    waiting: input.entries.filter((e) => e.status === 'waiting'),
+    invited: input.entries.filter((e) => e.status === 'invited'),
+    joined: input.entries.filter((e) => e.status === 'joined'),
+  };
+  const notice = input.notice ? noticeText(input.notice) : null;
+  const inviteForm = (email: string, label: string, primary: boolean) =>
+    html`<form method="post" action="/admin/access/invite" class="person-action">
+      <input type="hidden" name="csrf" value="${input.csrf}">
+      <input type="hidden" name="email" value="${email}">
+      <button type="submit" class="${primary ? '' : 'small'}">${label}</button>
+    </form>`;
+  const person = (e: AccessRow, detail: string, action: SafeHtml | string) =>
+    html`<li class="person">
+  <div class="person-who">
+    <strong>${e.displayName ?? e.email}</strong>
+    ${e.displayName ? html`<span class="muted">${e.email}</span>` : ''}
+    <span class="fine">${detail}</span>
+  </div>
+  ${action}
+</li>`;
+  const asked = (e: AccessRow) =>
+    [
+      e.requestedAt ? `Asked ${day(e.requestedAt)}` : '',
+      e.method ? `with ${METHOD_LABELS[e.method] ?? e.method}` : '',
+      e.requestCount > 1 ? `· tried ${e.requestCount} times` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  const section = (title: string, rows: SafeHtml[], empty: string) =>
+    html`<h2>${title} <span class="count">${rows.length}</span></h2>
+${rows.length ? html`<ul class="people">${rows}</ul>` : html`<p class="fine">${empty}</p>`}`;
+  return page(
+    'Access list',
+    html`<section class="card">
+  <h1>Access list</h1>
+  <p class="muted">Airstock is invite-only. People who sign in without an invitation wait here. Invite them and they get an email; they sign in the same way and their account is created.</p>
+  ${notice ? html`<p class="${notice.error ? 'error' : 'success'}" role="status">${notice.text}</p>` : ''}
+  ${input.emailEnabled ? '' : html`<p class="error">Email is not set up here: invitations are recorded but not sent.</p>`}
+  <form method="post" action="/admin/access/invite" class="invite-by-email">
+    <input type="hidden" name="csrf" value="${input.csrf}">
+    <label>Invite someone by email <input type="email" name="email" autocomplete="off" required maxlength="320" placeholder="name@company.com"></label>
+    <button type="submit">Send invitation</button>
+  </form>
+  ${section(
+    'Waiting',
+    groups.waiting.map((e) => person(e, asked(e), inviteForm(e.email, 'Invite', true))),
+    'Nobody is waiting.',
+  )}
+  ${section(
+    'Invited',
+    groups.invited.map((e) =>
+      person(
+        e,
+        [
+          `Invited ${day(e.invitedAt)}`,
+          e.invitedByEmail ? `by ${e.invitedByEmail}` : '',
+          e.requestedAt ? `· ${asked(e)}` : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+        inviteForm(e.email, 'Send again', false),
+      ),
+    ),
+    'No open invitations.',
+  )}
+  ${section(
+    'Joined',
+    groups.joined.map((e) => person(e, `Joined ${day(e.joinedAt)}`, '')),
+    'Nobody has joined from the list yet.',
+  )}
+  <p class="fine">Signed in as ${input.email}. <a href="/app">Back to the dashboard</a></p>
 </section>`,
   );
 }

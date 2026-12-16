@@ -8,6 +8,8 @@ export interface AppInfo {
   mcpUrl: string;
   /** How Amazon connects: Airstock's app, a seller's own app, or not at all (ADR 0039). */
   amazon?: 'app' | 'own' | 'off';
+  /** Manages the access list at /admin/access (ADR 0041). */
+  admin?: boolean;
 }
 
 const AppInfoContext = createContext<AppInfo>({ email: '', mcpUrl: '', amazon: 'off' });

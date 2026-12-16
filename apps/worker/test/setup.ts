@@ -103,6 +103,10 @@ export interface TestOptions {
   rateLimiter?: AppDeps['rateLimiter'];
   webhookSecrets?: AppDeps['webhookSecrets'];
   fonts?: AppDeps['fonts'];
+  /** Sign-up mode; `open` here so most tests can sign in new people (production: `invite`). */
+  signup?: WebConfig['signup'];
+  admins?: WebConfig['admins'];
+  email?: WebConfig['email'];
 }
 
 export interface TestApp {
@@ -140,6 +144,9 @@ export async function testApp(options: TestOptions = {}): Promise<TestApp> {
     workos,
     authkitOrigin: ISSUER,
     grantClaim: GRANT_CLAIM,
+    signup: options.signup ?? 'open',
+    admins: options.admins ?? [],
+    email: options.email ?? null,
   };
   const app = createApp({
     // The shared pool outlives requests in tests; the Worker closes its per-request handle.

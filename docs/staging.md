@@ -79,6 +79,7 @@ Values are never committed. Names only:
 | Worker secret | `SHOPIFY_TOKEN_KEY` | 32 random bytes (Base64) that encrypt stored Shopify tokens; key ID `k1` in `SHOPIFY_TOKEN_KEY_ID` |
 | Worker secret | `WORKOS_API_KEY` | WorkOS key `airstock-staging-worker` |
 | Worker secret | `SESSION_SECRET` | Seals the session cookie |
+| Worker secret | `PLATFORM_ADMINS` | Comma-separated emails of the people who see the access list at `/admin/access` and get an email for each new access request (ADR 0041). Sign-up is invite-only unless the variable `SIGNUP_MODE` is `open` |
 | Worker secret | `MEDIA_SIGNING_KEY` | 32 random bytes (Base64) that sign short-lived media links (ADR 0015). Until it is set, media uploads answer 503 and media links are null |
 | Worker secret | `WEBHOOK_SECRET_KEY` | 32 random bytes (Base64) that encrypt stored webhook signing secrets (ADR 0023); key ID `w1` unless `WEBHOOK_SECRET_KEY_ID` says otherwise. Until it is set, creating a webhook answers 503 |
 | Worker secret | `AMAZON_TOKEN_KEY` | 32 random bytes (Base64) that encrypt stored Amazon refresh tokens and sellers' own app secrets (ADR 0039); key ID `a1` in `AMAZON_TOKEN_KEY_ID`. Until it is set, the Channels page says Amazon is not available |

@@ -124,10 +124,10 @@ export function landingPage(publicUrl: string): Response {
     <h1 id="hero-title">See what every product earns on Shopify and Amazon.</h1>
     <p class="lede">Airstock reads listings, prices, orders and fees from your Shopify store and every Amazon marketplace you sell in, and shows what each product earns per channel after fees, VAT, refunds and cost of goods. Your stock count sits underneath.</p>
     <div class="actions">
-      ${signIn('Create your shop')}
+      ${signIn('Request access')}
       <a class="quiet" href="#how">See how it works</a>
     </div>
-    <p class="fine">Early access. Sign in with Google, Microsoft or an email code.</p>
+    <p class="fine">Invite-only for now. Sign in with Google, Microsoft or an email code to ask, and we will email you an invitation.</p>
   </div>
   <div class="stage">
     <figure class="browser">
@@ -211,8 +211,8 @@ export function landingPage(publicUrl: string): Response {
 
 <section class="closing" aria-labelledby="closing-title">
   <h2 id="closing-title">See your own channels side by side</h2>
-  <p>Create a shop and connect your Shopify store or Amazon seller account. Your listings, orders and profit come in on their own.</p>
-  ${signIn('Create your shop', ' on-dark')}
+  <p>Ask for an invitation, then create a shop and connect your Shopify store or Amazon seller account. Your listings, orders and profit come in on their own.</p>
+  ${signIn('Request access', ' on-dark')}
 </section>
 </main>
 <footer class="site">

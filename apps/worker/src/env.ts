@@ -29,6 +29,16 @@ export interface Env {
   WORKOS_API_KEY?: string;
   /** Seals the session and sign-in flow cookies. */
   SESSION_SECRET?: string;
+  /**
+   * `open` lets anyone who signs in create an account. Unset or anything else: invite-only, and
+   * people without an invitation go on the access list (ADR 0041).
+   */
+  SIGNUP_MODE?: string;
+  /**
+   * Comma-separated emails of the people who manage the access list at /admin/access and hear
+   * about each new request. A secret, so the addresses stay out of the repository.
+   */
+  PLATFORM_ADMINS?: string;
   /** Shopify app client secret (plan M6). */
   SHOPIFY_API_SECRET?: string;
   SHOPIFY_CLIENT_ID?: string;

@@ -1,15 +1,23 @@
 import {
   AppError,
   acceptInvitation,
+  accessInviteEmail,
+  accessList,
+  accessRequestAdminEmail,
+  accessRequestedEmail,
   auditEvent,
   CONNECTION_SCOPE_LABELS,
-  ensureUser,
+  type EmailSender,
   errors,
   execute,
+  inviteToAirstock,
   MCP_CONNECTION_SCOPES,
   type McpConnectionScope,
+  markAccessEmailSent,
   ops,
+  type SignupMode,
   sessionCaller,
+  signInOrRequestAccess,
   viewInvitation,
 } from '@airstock/core';
 import type { Context, Hono } from 'hono';
@@ -17,7 +25,10 @@ import { amazonMode } from './amazon.ts';
 import { type AppDeps, type AppEnv, problem } from './app.ts';
 import { landingPage } from './home.ts';
 import {
+  ACCESS_NOTICES,
+  type AccessNotice,
   APP_ASSETS,
+  accessListPage,
   appShellPage,
   connectPage,
   emailVerificationPage,
@@ -26,6 +37,7 @@ import {
   messagePage,
   type ScopeChoice,
   signInPage,
+  waitingListPage,
 } from './html.ts';
 import {
   clearCookie,
@@ -54,6 +66,15 @@ export interface WebConfig {
   authkitOrigin: string;
   /** Access-token claim that carries the connection grant ID. */
   grantClaim: string;
+  /**
+   * `invite` unless set: only existing users and invited people get an account; everyone else
+   * who signs in goes on the access list (ADR 0041). `open` creates an account for anyone.
+   */
+  signup?: SignupMode;
+  /** Lower-case emails of the people who manage the access list at /admin/access. */
+  admins?: readonly string[];
+  /** Sends the access-list emails; without it the list still fills but nobody is emailed. */
+  email?: EmailSender | null;
 }
 
 const PROVIDERS: Record<string, OAuthProvider> = {
@@ -62,6 +83,7 @@ const PROVIDERS: Record<string, OAuthProvider> = {
 };
 
 const EXTERNAL_AUTH_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Only local paths, so a crafted link cannot send a signed-in user to another site. */
@@ -145,13 +167,28 @@ async function startSession(
   user: WorkosUser,
   returnTo: string,
   method: string,
+  logger?: Logger,
 ): Promise<Response> {
   const displayName = [user.firstName, user.lastName].filter(Boolean).join(' ') || null;
-  const uid = await ensureUser(c.get('db'), {
-    providerUserId: user.id,
-    email: user.email,
-    displayName,
-  });
+  const outcome = await signInOrRequestAccess(
+    c.get('db'),
+    { providerUserId: user.id, email: user.email, displayName, method },
+    config.signup ?? 'invite',
+  );
+  if (outcome.kind === 'waiting') {
+    // No account and no session: the person is on the access list (ADR 0041).
+    await announceAccessRequest(
+      c,
+      config,
+      outcome,
+      { email: user.email, displayName, method },
+      logger,
+    );
+    const res = waitingListPage(user.email);
+    res.headers.append('set-cookie', clearCookie(FLOW_COOKIE));
+    return res;
+  }
+  const uid = outcome.userId;
   const session: Session = {
     uid,
     wid: user.id,
@@ -165,6 +202,67 @@ async function startSession(
     clearCookie(FLOW_COOKIE),
   ]);
 }
+
+/** Lets the logger see a failed send without failing the page the person is waiting for. */
+type Logger = { error(message: string, data?: Record<string, unknown>): void };
+
+/**
+ * Tells the person they are on the list (once), and the admins that someone new asked. A failed
+ * send is logged; the request itself is already on the list.
+ */
+async function announceAccessRequest(
+  c: Context<AppEnv>,
+  config: WebConfig,
+  outcome: { requestId: string; firstRequest: boolean; confirmationSent: boolean },
+  who: { email: string; displayName: string | null; method: string },
+  logger?: Logger,
+): Promise<void> {
+  const sender = config.email;
+  if (!sender) return;
+  const sends: Array<Promise<void>> = [];
+  if (!outcome.confirmationSent) {
+    sends.push(
+      sender
+        .send(
+          accessRequestedEmail({
+            requestId: outcome.requestId,
+            email: who.email,
+            name: who.displayName,
+          }),
+        )
+        .then(() => markAccessEmailSent(c.get('db'), outcome.requestId, 'confirmation')),
+    );
+  }
+  if (outcome.firstRequest) {
+    for (const admin of config.admins ?? []) {
+      sends.push(
+        sender
+          .send(
+            accessRequestAdminEmail({
+              to: admin,
+              requestId: outcome.requestId,
+              email: who.email,
+              name: who.displayName,
+              method: METHOD_NAMES[who.method] ?? who.method,
+              adminUrl: new URL('/admin/access', config.publicUrl).href,
+            }),
+          )
+          .then(() => undefined),
+      );
+    }
+  }
+  for (const result of await Promise.allSettled(sends)) {
+    if (result.status === 'rejected') {
+      logger?.error('access_email_failed', { error: String(result.reason) });
+    }
+  }
+}
+
+const METHOD_NAMES: Record<string, string> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  email_code: 'an emailed code',
+};
 
 async function readFlow(c: Context<AppEnv>, config: WebConfig): Promise<FlowState | null> {
   return unseal<FlowState>(
@@ -242,7 +340,14 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
     if (!code) return signInPage(flow.returnTo, 'Sign-in was cancelled.');
     try {
       const user = await config.workos.authenticateWithCode(code, requestMeta(c));
-      return await startSession(c, config, user, flow.returnTo, flow.provider ?? 'oauth');
+      return await startSession(
+        c,
+        config,
+        user,
+        flow.returnTo,
+        flow.provider ?? 'oauth',
+        deps.logger,
+      );
     } catch (error) {
       if (error instanceof WorkosError) {
         if (error.pendingVerification) {
@@ -281,7 +386,14 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
         code,
         requestMeta(c),
       );
-      return await startSession(c, config, user, flow.returnTo, flow.provider ?? 'oauth');
+      return await startSession(
+        c,
+        config,
+        user,
+        flow.returnTo,
+        flow.provider ?? 'oauth',
+        deps.logger,
+      );
     } catch (error) {
       if (error instanceof WorkosError) {
         deps.logger.info?.('email_verification_failed', {
@@ -300,7 +412,7 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
     const form = await c.req.parseBody();
     const email = formString(form, 'email').trim().toLowerCase();
     const returnTo = safeReturnTo(formString(form, 'return_to'));
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) {
+    if (!EMAIL.test(email) || email.length > 320) {
       return signInPage(returnTo, 'Enter a valid email address.');
     }
     try {
@@ -324,7 +436,7 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
     if (!/^\d{6}$/.test(code)) return magicCodePage(flow.email, 'Enter the six-digit code.');
     try {
       const user = await config.workos.authenticateWithMagicCode(flow.email, code, requestMeta(c));
-      return await startSession(c, config, user, flow.returnTo, 'email_code');
+      return await startSession(c, config, user, flow.returnTo, 'email_code', deps.logger);
     } catch (error) {
       if (error instanceof WorkosError) {
         return magicCodePage(flow.email, 'That code did not work. Check it and try again.');
@@ -338,6 +450,88 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
     const session = await readSession(c, config);
     if (session) await recordSessionEvent(c, session.uid, 'user.signed_out');
     return redirect('/', [clearCookie(SESSION_COOKIE)]);
+  });
+
+  // The access list (ADR 0041): who asked to join, and their invitations. Only the admins named
+  // in PLATFORM_ADMINS see it; anyone else gets the same answer as for a page that does not exist.
+  const isAdmin = (session: Session | null): session is Session =>
+    !!session && (config.admins ?? []).includes(session.email.trim().toLowerCase());
+  const adminCsrf = (session: Session) => mac(config.sessionSecret, 'admin-access', session.uid);
+  const notFoundPage = () =>
+    messagePage('Page not found', 'There is nothing at this address.', 404);
+
+  app.get('/admin/access', async (c) => {
+    const session = await readSession(c, config);
+    if (!session) {
+      return redirect(`/auth/login?return_to=${encodeURIComponent('/admin/access')}`, [], 302);
+    }
+    if (!isAdmin(session)) return notFoundPage();
+    const kind = c.req.query('notice');
+    const notice: AccessNotice | undefined =
+      kind && (ACCESS_NOTICES as readonly string[]).includes(kind)
+        ? { kind: kind as AccessNotice['kind'], email: (c.req.query('email') ?? '').slice(0, 320) }
+        : undefined;
+    return accessListPage({
+      entries: await accessList(c.get('db')),
+      csrf: await adminCsrf(session),
+      email: session.email,
+      emailEnabled: !!config.email,
+      ...(notice ? { notice } : {}),
+    });
+  });
+
+  app.post('/admin/access/invite', async (c) => {
+    const session = await readSession(c, config);
+    if (!session || !sameOrigin(c, config)) {
+      return messagePage('Request blocked', 'Open the access list again.', 403);
+    }
+    if (!isAdmin(session)) return notFoundPage();
+    const form = await c.req.parseBody();
+    if (!constantTimeEqual(await adminCsrf(session), formString(form, 'csrf'))) {
+      return messagePage('Request blocked', 'Open the access list again.', 403);
+    }
+    const back = (notice: AccessNotice['kind'], address: string) =>
+      redirect(`/admin/access?notice=${notice}&email=${encodeURIComponent(address)}`);
+    const email = formString(form, 'email').trim();
+    if (!EMAIL.test(email) || email.length > 320) return back('invalid', email.slice(0, 320));
+    const invited = await inviteToAirstock(c.get('db'), email, session.uid);
+    if (invited.outcome === 'has_access' || !invited.id) return back('has_access', invited.email);
+    await c.get('audit').send([
+      auditEvent(
+        {
+          shopId: null,
+          caller: sessionCaller(session.uid),
+          requestId: c.get('requestId'),
+          attemptId: null,
+          idempotencyKey: null,
+        },
+        {
+          action: 'access.invited',
+          phase: 'outcome',
+          outcome: 'succeeded',
+          target_type: 'access_request',
+          target_id: invited.id,
+          changes: { email: invited.email, again: invited.outcome === 'reinvited' },
+        },
+      ),
+    ]);
+    if (!config.email) return back('no_email', invited.email);
+    try {
+      await config.email.send(
+        accessInviteEmail({
+          requestId: invited.id,
+          email: invited.email,
+          signInUrl: new URL('/auth/login', config.publicUrl).href,
+          // A double click within the same minute sends one email; a later resend sends again.
+          sendKey: String(Math.floor(Date.now() / 60_000)),
+        }),
+      );
+      await markAccessEmailSent(c.get('db'), invited.id, 'invite');
+    } catch (error) {
+      deps.logger.error('access_invite_email_failed', { error: String(error) });
+      return back('email_failed', invited.email);
+    }
+    return back(invited.outcome, invited.email);
   });
 
   // The React dashboard (ADR 0010). Built files under /app/assets are served by the static asset
@@ -354,6 +548,7 @@ export function mountWeb(app: Hono<AppEnv>, deps: AppDeps): void {
       email: session.email,
       mcpUrl: new URL('/mcp', config.publicUrl).href,
       amazon: amazonMode(deps.amazon),
+      admin: isAdmin(session),
     });
   };
   app.get(`${APP_ASSETS}/*`, (c) => problem(errors.notFound('File'), c.get('requestId')));

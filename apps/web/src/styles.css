@@ -147,6 +147,12 @@ h3 {
   margin: 0;
 }
 
+.topbar-link {
+  font-size: 0.82rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+
 .shop-layout {
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
